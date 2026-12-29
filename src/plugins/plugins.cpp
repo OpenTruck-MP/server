@@ -106,6 +106,7 @@ void unload(plugin &p, const std::string &why, bool run_on_unload) {
     net_release(p);
     contact_release(p);
     zones_release(p);
+    store_release(p);
     for (auto &list : p.handlers) list.clear();
     p.commands.clear();
     p.timers.clear();
@@ -341,6 +342,7 @@ void plugins_tick() {
     flush_deferred();
     contact_tick();
     zones_tick();
+    store_tick();
     rebuild_bundles();  // after a fault unloaded one
     if (now - g_last_positions_ms >= 500) {  // onPositions at 2 Hz
         g_last_positions_ms = now;
@@ -457,6 +459,7 @@ void plugins_player_joined(const player_slot &player) {
 
 void plugins_player_left(const player_slot &player, uint8_t reason) {
     bundles_player_left(player.id);
+    remember_key(player.id, player.nonce, player.key_id);
     std::string why = reason < sizeof LEAVE_REASONS / sizeof *LEAVE_REASONS ? LEAVE_REASONS[reason] : "?";
     auto run = [id = player.id, nonce = player.nonce, name = player.name, why] {
         fire_all(EV_PLAYER_LEAVE, [&](lua_State *T) {

@@ -127,11 +127,13 @@ bool plugins_call_ref(plugin &p, int ref, const std::function<int(lua_State *)> 
 std::vector<plugin *> plugins_loaded();
 
 // ---- api.cpp ----
+void remember_key(uint16_t id, uint32_t nonce, const std::string &key);  // of a player who leaves, so p.key still works
 void build_api(plugin &p, api_doc *doc = nullptr);  // the Player class, the opentruck module, require; before luaL_sandbox
 std::string clean_text(const char *in, size_t len);  // for SERVER_TEXT and refusal reasons
 void push_player(lua_State *L, const player_slot &slot);
 void push_player(lua_State *L, uint16_t id, uint32_t nonce, const std::string &name);  // also for players who left
 player_slot *player_arg(lua_State *L, int idx);  // a Player argument (error if it isn't one); null when they are gone
+std::string player_key_arg(lua_State *L, int idx);  // a Player argument's key, also when they just left; "" = none
 bool read_file(const std::string &path, std::string *out);
 
 // A table of functions in the opentruck module (ot.jobs, ot.props, ...), registered and documented together.
@@ -175,6 +177,12 @@ void build_zones_api(lua_State *L, api_doc *doc);  // the opentruck table is on 
 void zones_api_types(api_doc *doc);
 void zones_release(plugin &p);  // unloading: its zones go
 void zones_tick();              // from plugins_tick
+
+// ---- api_store.cpp: ot.store ----
+void build_store_api(lua_State *L, api_doc *doc);  // the opentruck table is on top of the stack
+void store_api_types(api_doc *doc);
+void store_release(plugin &p);  // unloading: saves and closes its file
+void store_tick();              // from plugins_tick: saves what plugins set since the last one
 
 // ---- api_chat.cpp: onCommand, ot.say (onChat is an event: EVENTS above) ----
 void build_chat_api(lua_State *L, api_doc *doc);  // the opentruck table is on top of the stack

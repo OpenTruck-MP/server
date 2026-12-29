@@ -31,6 +31,23 @@ if(MSVC)
   target_compile_options(luau PRIVATE /W0 /bigobj)
 endif()
 
+# SQLite (plugin storage): one public-domain C file, downloaded on the first configure and checked against the hash on sqlite.org.
+# Without internet: unpack sqlite-amalgamation-3550000.zip yourself and set SQLITE_DIR.
+set(SQLITE_NAME sqlite-amalgamation-3550000)
+set(SQLITE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/${SQLITE_NAME}" CACHE PATH "SQLite amalgamation (contains sqlite3.c)")
+if(NOT EXISTS "${SQLITE_DIR}/sqlite3.c")
+  set(SQLITE_ZIP "${CMAKE_BINARY_DIR}/${SQLITE_NAME}.zip")
+  file(DOWNLOAD "https://www.sqlite.org/2026/${SQLITE_NAME}.zip" "${SQLITE_ZIP}"
+       EXPECTED_HASH SHA3_256=d1ae05ff834bde94ce8d795034d3727ea12fae09711b96703539ba580b824214 TLS_VERIFY ON)
+  file(ARCHIVE_EXTRACT INPUT "${SQLITE_ZIP}" DESTINATION "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
+endif()
+add_library(sqlite3 STATIC ${SQLITE_DIR}/sqlite3.c)
+target_include_directories(sqlite3 SYSTEM PUBLIC "${SQLITE_DIR}")
+target_compile_definitions(sqlite3 PRIVATE SQLITE_THREADSAFE=0 SQLITE_OMIT_LOAD_EXTENSION SQLITE_DQS=0 SQLITE_DEFAULT_MEMSTATUS=0)
+if(MSVC)
+  target_compile_options(sqlite3 PRIVATE /W0)
+endif()
+
 # Build id for the log (OT_GIT_REV in ot_rev.h): git describe of the repo, checked on every build (shared/cmake/git_rev.cmake).
 set(OT_REV_DIR "${CMAKE_BINARY_DIR}/generated")
 add_custom_target(ot_rev
@@ -39,7 +56,7 @@ add_custom_target(ot_rev
   BYPRODUCTS ${OT_REV_DIR}/ot_rev.h VERBATIM)
 
 add_executable(opentruck_server src/main.cpp src/players.cpp src/props.cpp src/props_layouts.cpp src/traffic.cpp src/traffic_handover.cpp src/jobs.cpp src/companies.cpp src/weather.cpp src/ghost.cpp src/mapstyle.cpp src/raycast.cpp src/chat.cpp src/validate.cpp src/admin/bans.cpp src/admin/allowlist.cpp src/admin/roles.cpp src/admin/http.cpp src/admin/api.cpp src/admin/activity.cpp src/admin/page.cpp
-               src/plugins/plugins.cpp src/plugins/api.cpp src/plugins/toml.cpp src/plugins/typings.cpp src/plugins/api_world.cpp src/plugins/api_chat.cpp src/plugins/api_props.cpp src/plugins/api_raycast.cpp src/plugins/api_net.cpp src/plugins/api_contact.cpp src/plugins/api_zones.cpp src/plugins/bundle.cpp src/plat.cpp)
+               src/plugins/plugins.cpp src/plugins/api.cpp src/plugins/toml.cpp src/plugins/typings.cpp src/plugins/api_world.cpp src/plugins/api_chat.cpp src/plugins/api_props.cpp src/plugins/api_raycast.cpp src/plugins/api_net.cpp src/plugins/api_contact.cpp src/plugins/api_zones.cpp src/plugins/api_store.cpp src/plugins/lua_json.cpp src/plugins/bundle.cpp src/plat.cpp)
 # Plugin IDE typings from the binding table (docs/18): regenerated on every build so they can't drift from api.cpp.
 # The plugins repo takes its copies from here (its tools/update_typings.ps1).
 set(OT_TYPINGS_DIR "${CMAKE_BINARY_DIR}/typings")
@@ -53,7 +70,7 @@ add_dependencies(opentruck_server ot_rev)
 # The protocol header is shared with the client core.
 target_include_directories(opentruck_server PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/shared" "${OT_REV_DIR}")
 target_include_directories(opentruck_server SYSTEM PRIVATE "${LUABRIDGE_DIR}")  # no /W4 noise from its templates
-target_link_libraries(opentruck_server PRIVATE monocypher luau)
+target_link_libraries(opentruck_server PRIVATE monocypher luau sqlite3)
 if(WIN32)
   target_link_libraries(opentruck_server PRIVATE ws2_32 bcrypt)
 endif()

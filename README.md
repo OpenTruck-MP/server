@@ -73,6 +73,7 @@ python tools/attach_test.py
 python tools/guard_test.py
 python tools/fuzz_accessories.py server
 python tools/zone_test.py
+python tools/store_test.py
 ```
 
 `admin_test.py` and `prop_test.py` need a test server started with `--auth optional --prop-roles all`, the top of each file says how. `fake_client.py` is a fake player you can drive around.
@@ -81,6 +82,7 @@ python tools/zone_test.py
 
 - [Luau](https://github.com/luau-lang/luau) and [LuaBridge3](https://github.com/kunitoki/LuaBridge3) for plugins
 - [Monocypher](https://github.com/LoupVaillant/Monocypher) for player keys
+- [SQLite](https://sqlite.org) for what plugins save (CMake downloads it)
 
 ## License
 

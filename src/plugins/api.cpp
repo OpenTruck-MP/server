@@ -32,6 +32,17 @@ void send_server_text(const sockaddr_in &to, const std::string &text) {
 }
 
 // ---- Player (LuaBridge class): a handle by id + session nonce, so it never points at a later player in the same slot ----
+struct left_key {
+    uint16_t id;
+    uint32_t nonce;
+    std::string key;
+};
+static std::vector<left_key> g_left_keys;  // the last players who left, oldest first
+void remember_key(uint16_t id, uint32_t nonce, const std::string &key) {
+    if (key.empty()) return;
+    if (g_left_keys.size() >= 256) g_left_keys.erase(g_left_keys.begin());
+    g_left_keys.push_back({id, nonce, key});
+}
 struct lua_player {
     uint16_t id = 0;
     uint32_t nonce = 0;
@@ -45,8 +56,10 @@ struct lua_player {
     std::string get_name() const { return name; }
     bool get_online() const { return live() != nullptr; }
     std::string get_key() const {  // "" only with --auth optional, until (or unless) the client proves a key
-        player_slot *slot = live();
-        return slot ? slot->key_id : "";
+        if (player_slot *slot = live()) return slot->key_id;
+        for (size_t i = g_left_keys.size(); i-- > 0;)
+            if (g_left_keys[i].id == id && g_left_keys[i].nonce == nonce) return g_left_keys[i].key;
+        return "";
     }
     std::string get_role() const {
         player_slot *slot = live();
@@ -161,6 +174,11 @@ player_slot *player_arg(lua_State *L, int idx) {
     auto handle = luabridge::Stack<const lua_player *>::get(L, idx);
     if (!handle || !*handle) luaL_argerror(L, idx, "Player expected");
     return (*handle)->live();
+}
+std::string player_key_arg(lua_State *L, int idx) {
+    auto handle = luabridge::Stack<const lua_player *>::get(L, idx);
+    if (!handle || !*handle) luaL_argerror(L, idx, "Player expected");
+    return (*handle)->get_key();
 }
 
 // ---- the opentruck module ----
@@ -425,6 +443,7 @@ void build_api(plugin &p, api_doc *doc) {
         raycast_api_types(doc);
         contact_api_types(doc);
         zones_api_types(doc);
+        store_api_types(doc);
     }
     auto cls = luabridge::getGlobalNamespace(L).beginClass<lua_player>("Player");
     player_binder<decltype(cls)>{cls, doc}
@@ -432,8 +451,8 @@ void build_api(plugin &p, api_doc *doc) {
         .prop("name", &lua_player::get_name, "string", "Name as they joined.")
         .prop("online", &lua_player::get_online, "boolean", "Still in this session.")
         .prop("key", &lua_player::get_key, "string",
-              "Player key id (16 hex digits), stable across name changes. \"\" until the client's key proof checks out, "
-              "usually within a second of joining.")
+              "Player key id (16 hex digits), stable across name changes. Still set after they left. With --auth optional it is \"\" "
+              "until the client proves its key (about a second after joining), or for good if it has none.")
         .prop("role", &lua_player::get_role, "string", "Server role (roles.txt); \"\" = plain member.")
         .prop("ip", &lua_player::get_ip, "string", "IP address; \"\" once gone.")
         .prop("x", &lua_player::get_x, "number", "World position (game metres), from their last state.")
@@ -493,6 +512,7 @@ void build_api(plugin &p, api_doc *doc) {
     build_net_api(L, doc);
     build_contact_api(L, doc);
     build_zones_api(L, doc);
+    build_store_api(L, doc);
     lua_pushinteger(L, API_VERSION);
     lua_setfield(L, -2, "api");
     lua_newtable(L);
