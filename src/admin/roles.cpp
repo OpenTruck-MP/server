@@ -19,6 +19,8 @@
 // Roles live in <layouts>\_roles.txt (editable by hand while the server is down; the commands below save it):
 //   role <name> <#rrggbb role colour> [<#rrggbb name colour>]
 //   player <key_id> <role> [<#rrggbb name colour>|-] [note: last name seen]
+// <layouts>\_roles_synced.txt has the same lines and is written by something else (tools/linux/roles_sync.sh). It is only read,
+// again whenever it changes. _roles.txt wins where both have the same key or role name.
 // Admin commands (server_cmd.txt): roles | role define <name> <#rgb> [#name_rgb] | role delete <name>
 //                                  | role set <player id|key_id> <role|none> [#name_rgb]
 struct role_def {
@@ -31,6 +33,8 @@ struct role_member {
 };
 static std::vector<role_def> g_roles;
 static std::map<std::string, role_member> g_members;  // key_id ->
+static std::vector<role_def> g_synced_roles;           // _roles_synced.txt
+static std::map<std::string, role_member> g_synced_members;
 
 static std::string roles_path() { return g_layout_dir + OT_SLASH "_roles.txt"; }
 static bool parse_rgb(const char *text, uint32_t *out) {
@@ -53,10 +57,22 @@ static bool role_name_ok(const std::string &name) {
         if (!isalnum(c) && c != '_' && c != '-') return false;
     return true;
 }
-static role_def *find_role(const std::string &name) {
-    for (auto &role : g_roles)
+static role_def *find_in(std::vector<role_def> &roles, const std::string &name) {
+    for (auto &role : roles)
         if (!_stricmp(role.name.c_str(), name.c_str())) return &role;
     return nullptr;
+}
+static role_def *find_role(const std::string &name) { return find_in(g_roles, name); }  // ours, for the commands that change it
+static const role_def *known_role(const std::string &name) {
+    const role_def *role = find_role(name);
+    return role ? role : find_in(g_synced_roles, name);
+}
+static const role_member *member_of(const player_slot &player) {
+    if (player.key_id.empty()) return nullptr;
+    auto member = g_members.find(player.key_id);
+    if (member != g_members.end()) return &member->second;
+    member = g_synced_members.find(player.key_id);
+    return member != g_synced_members.end() ? &member->second : nullptr;
 }
 static void roles_save() {
     CreateDirectoryA(g_layout_dir.c_str(), NULL);
@@ -84,9 +100,7 @@ static void roles_save() {
         DeleteFileA(tmp.c_str());
     }
 }
-void roles_load() {
-    FILE *in = fopen(roles_path().c_str(), "r");
-    if (!in) return;
+static void read_roles(FILE *in, std::vector<role_def> &roles, std::map<std::string, role_member> &members) {
     char line[512];
     int line_no = 0;
     while (fgets(line, sizeof line, in)) {
@@ -103,8 +117,8 @@ void roles_load() {
                 log_line("roles: line %d ignored (role <name> <#rrggbb> [#rrggbb])", line_no);
                 continue;
             }
-            if (role_def *existing = find_role(role.name)) *existing = role;
-            else g_roles.push_back(role);
+            if (role_def *existing = find_in(roles, role.name)) *existing = role;
+            else roles.push_back(role);
         } else if (count >= 3 && !strcmp(words[0], "player")) {
             role_member member = {words[2], "", otp::NAME_RGB_DEFAULT};
             if (!key_id_ok(words[1]) || (count >= 4 && strcmp(words[3], "-") && !parse_rgb(words[3], &member.name_rgb))) {
@@ -112,25 +126,30 @@ void roles_load() {
                 continue;
             }
             if (count >= 4 && note_at) member.note = line + note_at;
-            g_members[words[1]] = member;
+            members[words[1]] = member;
         } else {
             log_line("roles: line %d ignored", line_no);
         }
     }
-    fclose(in);
-    log_line("roles: %zu roles, %zu players from %s", g_roles.size(), g_members.size(), roles_path().c_str());
+}
+void roles_load() {
+    if (FILE *in = fopen(roles_path().c_str(), "r")) {
+        read_roles(in, g_roles, g_members);
+        fclose(in);
+        log_line("roles: %zu roles, %zu players from %s", g_roles.size(), g_members.size(), roles_path().c_str());
+    }
+    roles_tick();
 }
 
 void role_info(const player_slot &player, std::string *name, uint32_t *role_rgb, uint32_t *name_rgb) {
     name->clear();
     *role_rgb = 0xffffff;
     *name_rgb = otp::NAME_RGB_DEFAULT;
-    auto member = player.key_id.empty() ? g_members.end() : g_members.find(player.key_id);
-    if (member != g_members.end())
-        if (const role_def *role = find_role(member->second.role)) {
+    if (const role_member *member = member_of(player))
+        if (const role_def *role = known_role(member->role)) {
             *name = role->name;
             *role_rgb = role->rgb;
-            *name_rgb = member->second.name_rgb != otp::NAME_RGB_DEFAULT ? member->second.name_rgb : role->name_rgb;
+            *name_rgb = member->name_rgb != otp::NAME_RGB_DEFAULT ? member->name_rgb : role->name_rgb;
         }
 }
 static void send_role(const sockaddr_in &to, const player_slot &about) {
@@ -152,9 +171,33 @@ static void broadcast_role(const player_slot &about) {
         if (other.used) send_role(other.addr, about);
 }
 const char *role_of(const player_slot &player) {
-    auto member = player.key_id.empty() ? g_members.end() : g_members.find(player.key_id);
-    const role_def *role = member == g_members.end() ? nullptr : find_role(member->second.role);
+    const role_member *member = member_of(player);
+    const role_def *role = member ? known_role(member->role) : nullptr;
     return role ? role->name.c_str() : "";
+}
+void roles_tick() {
+    static uint64_t s_next_ms;
+    static std::string s_text;
+    uint64_t now = now_ms();
+    if (now < s_next_ms) return;
+    s_next_ms = now + 5000;
+    std::string text, path = g_layout_dir + OT_SLASH "_roles_synced.txt";
+    FILE *in = fopen(path.c_str(), "r");  // a missing file = nobody
+    if (in) {
+        char part[4096];
+        for (size_t n; text.size() < 1000000 && (n = fread(part, 1, sizeof part, in)) > 0;) text.append(part, n);
+        rewind(in);
+    }
+    if (text != s_text) {
+        s_text = text;
+        g_synced_roles.clear();
+        g_synced_members.clear();
+        if (in) read_roles(in, g_synced_roles, g_synced_members);
+        log_line("roles: %zu roles, %zu players synced", g_synced_roles.size(), g_synced_members.size());
+        for (auto &player : g_players)
+            if (player.used && !player.key_id.empty()) broadcast_role(player);
+    }
+    if (in) fclose(in);
 }
 
 void send_challenge(player_slot &player) {
@@ -195,7 +238,7 @@ void on_auth_proof(player_slot &player, const uint8_t *body, int body_len) {
     }
     if (const ban_entry *ban = ban_match("", "", player.key_id)) {
         log_line("player %u '%s' key %s is banned (#%u)", player.id, player.name.c_str(), player.key_id.c_str(), ban->id);
-        kick_player(player, otp::RM_BANNED, ban->reason);
+        kick_player(player, otp::RM_BANNED, ban_text(*ban));
         return;
     }
     key_accepted(player);
@@ -226,6 +269,10 @@ void role_cmd(const char *line) {
             log_line("  player %s %s '%s'%s", member.first.c_str(), member.second.role.c_str(), member.second.note.c_str(),
                      online ? (" (online as " + std::to_string(online->id) + ")").c_str() : "");
         }
+        for (auto &role : g_synced_roles) log_line("  %s %s (synced)", role.name.c_str(), rgb_str(role.rgb).c_str());
+        for (auto &member : g_synced_members)
+            log_line("  player %s %s '%s' (synced%s)", member.first.c_str(), member.second.role.c_str(), member.second.note.c_str(),
+                     g_members.count(member.first) ? ", but _roles.txt wins" : "");
         return;
     }
     if (count >= 4 && !strcmp(words[1], "define")) {
@@ -277,9 +324,10 @@ void role_cmd(const char *line) {
         }
         if (!_stricmp(words[3], "none") || !_stricmp(words[3], "member")) {
             g_members.erase(key);
-            log_line("player key %s: role removed", key.c_str());
+            log_line("player key %s: role removed%s", key.c_str(),
+                     g_synced_members.count(key) ? " here, but the synced list still gives one" : "");
         } else {
-            const role_def *role = find_role(words[3]);
+            const role_def *role = known_role(words[3]);
             if (!role) {
                 log_line("cmd: no role '%s' (role define <name> <#rrggbb> first)", words[3]);
                 return;
@@ -307,19 +355,29 @@ void role_cmd(const char *line) {
 
 std::string roles_json() {
     std::string json = "{\"roles\":[";
-    for (size_t i = 0; i < g_roles.size(); i++)
-        json += std::string(i ? "," : "") + "{\"name\":" + json_str(g_roles[i].name) + ",\"rgb\":" + json_str(rgb_str(g_roles[i].rgb)) +
-                ",\"name_rgb\":" +
-                json_str(g_roles[i].name_rgb == otp::NAME_RGB_DEFAULT ? "" : rgb_str(g_roles[i].name_rgb)) + "}";
-    json += "],\"members\":[";
     bool first = true;
-    for (auto &member : g_members) {
+    auto add_role = [&](const role_def &role, bool synced) {
+        json += std::string(first ? "" : ",") + "{\"name\":" + json_str(role.name) + ",\"rgb\":" + json_str(rgb_str(role.rgb)) +
+                ",\"name_rgb\":" + json_str(role.name_rgb == otp::NAME_RGB_DEFAULT ? "" : rgb_str(role.name_rgb)) +
+                ",\"synced\":" + (synced ? "true" : "false") + "}";
+        first = false;
+    };
+    for (auto &role : g_roles) add_role(role, false);
+    for (auto &role : g_synced_roles)
+        if (!find_role(role.name)) add_role(role, true);
+    json += "],\"members\":[";
+    first = true;
+    auto add_member = [&](const std::pair<const std::string, role_member> &member, bool synced) {
         int online = 0;
         for (auto &player : g_players)
             if (player.used && player.key_id == member.first) online = player.id;
         json += std::string(first ? "" : ",") + "{\"key\":" + json_str(member.first) + ",\"role\":" + json_str(member.second.role) +
-                ",\"note\":" + json_str(member.second.note) + ",\"online\":" + json_int(online) + "}";
+                ",\"note\":" + json_str(member.second.note) + ",\"online\":" + json_int(online) +
+                ",\"synced\":" + (synced ? "true" : "false") + "}";
         first = false;
-    }
+    };
+    for (auto &member : g_members) add_member(member, false);
+    for (auto &member : g_synced_members)
+        if (!g_members.count(member.first)) add_member(member, true);
     return json + "]}";
 }

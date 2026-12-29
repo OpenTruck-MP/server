@@ -124,8 +124,8 @@ static void server_cmd(const char *line) {
         role_cmd(line);
         return;
     }
-    // admin: kick <id> [reason] | ban <id> [reason] | ban ip|name|key <value> [reason] | unban <ban#>
-    //        | bans | players   (reason = the rest of the line, shown to the player)
+    // admin: kick <id> [reason] | ban <id> [time] [reason] | ban ip|name|key <value> [time] [reason] | unban <ban#>
+    //        | bans | players   (time: 30m, 12h, 7d, 2w or perm; reason = the rest of the line, shown to the player)
     {
         char verb[16] = {}, arg[64] = {};
         int rest_at = 0;
@@ -133,26 +133,28 @@ static void server_cmd(const char *line) {
         std::string err;
         if (!strcmp(verb, "kick") || !strcmp(verb, "ban")) {
             bool ban = verb[0] == 'b';
-            if (ban && (!strcmp(arg, "ip") || !strcmp(arg, "name") || !strcmp(arg, "key"))) {  // ban ip|name|key <value> [reason]
+            if (ban && (!strcmp(arg, "ip") || !strcmp(arg, "name") || !strcmp(arg, "key"))) {  // ban ip|name|key <value> [time] [reason]
                 char value[64] = {};
                 int reason_at = 0;
                 if (!rest_at || sscanf(line + rest_at, "%63s %n", value, &reason_at) < 1) {
-                    log_line("cmd: usage: ban %s <value> [reason]", arg);
+                    log_line("cmd: usage: ban %s <value> [30m|12h|7d|2w|perm] [reason]", arg);
                     return;
                 }
-                const char *reason = line + rest_at + reason_at;
+                std::string reason = reason_at ? line + rest_at + reason_at : "";
+                long long secs = take_ban_duration(&reason);
                 if (!admin_ban(0, arg[0] == 'i' ? value : "", arg[0] == 'n' ? value : "", reason, &err,
-                               arg[0] == 'k' ? value : ""))
+                               arg[0] == 'k' ? value : "", secs))
                     log_line("cmd: %s", err.c_str());
                 return;
             }
             unsigned id = (unsigned)strtoul(arg, nullptr, 10);
             if (!id || id > 0xffff) {
-                log_line("cmd: usage: %s <player id> [reason]%s", verb, ban ? " | ban ip|name|key <value> [reason]" : "");
+                log_line("cmd: usage: %s <player id> [reason]%s", verb, ban ? " | ban ip|name|key <value> [reason]   (a time before the reason: 30m, 12h, 7d, 2w or perm)" : "");
                 return;
             }
-            const char *reason = rest_at ? line + rest_at : "";
-            if (!(ban ? admin_ban((uint16_t)id, "", "", reason, &err) != nullptr : admin_kick((uint16_t)id, reason, &err)))
+            std::string reason = rest_at ? line + rest_at : "";
+            long long secs = ban ? take_ban_duration(&reason) : 0;
+            if (!(ban ? admin_ban((uint16_t)id, "", "", reason, &err, "", secs) != nullptr : admin_kick((uint16_t)id, reason, &err)))
                 log_line("cmd: %s", err.c_str());
             return;
         }
@@ -169,8 +171,10 @@ static void server_cmd(const char *line) {
         if (!strcmp(verb, "bans")) {
             log_line("bans: %zu", g_bans.size());
             for (auto &ban : g_bans)
-                log_line("  #%u ip %s name '%s' key %s reason '%s'", ban.id, ban.ip.empty() ? "-" : ban.ip.c_str(),
-                         ban.name.c_str(), ban.key.empty() ? "-" : ban.key.c_str(), ban.reason.c_str());
+                log_line("  #%u ip %s%s name '%s' key %s%s, %s, reason '%s'", ban.id, ban.ip.empty() ? "-" : ban.ip.c_str(),
+                         ban.ip_until ? (" (" + ban_left(ban.ip_until) + ")").c_str() : "", ban.name.c_str(),
+                         ban.key.empty() ? "-" : ban.key.c_str(), ban.who.empty() ? "" : (" (" + ban.who + ")").c_str(),
+                         ban_left(ban.until).c_str(), ban.reason.c_str());
             return;
         }
         if (!strcmp(verb, "players")) {
@@ -687,6 +691,8 @@ int main(int argc, char **argv) {
                     send_challenge(player);  // UDP: until a proof
             }
             waiting_tick();
+            bans_tick();
+            roles_tick();
             traffic_pick_owner();
             traffic_auto_tick();
             traffic_handover_tick(traffic_shared_on());

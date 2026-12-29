@@ -95,8 +95,8 @@ R"P(<div class="top"><div><h1 id="title">opentruck server</h1><div class="mut" i
 
 <section class="tab" id="t-moderation"><h2>Bans</h2>
 <div class="row" style="margin-bottom:8px"><select id="bk"><option value="ip">IP</option><option value="name">Name</option><option value="key">Key</option></select>
-<input id="bv" placeholder="1.2.3.4, player name or key id"><input id="br" placeholder="Reason (shown to the player)" size="32"><button class="d" id="bb">Ban</button></div>
-<div class="wrap"><table><thead><tr><th>#</th><th>IP</th><th>Name</th><th>Key</th><th>Reason</th><th>Since</th><th></th></tr></thead><tbody id="bl"></tbody></table></div>
+<input id="bv" placeholder="1.2.3.4, player name or key id"><input id="bd" placeholder="Time: 12h, 7d, perm" size="16" title="30m, 12h, 7d, 2w or perm. Empty: 7 days for an IP, else permanent"><input id="br" placeholder="Reason (shown to the player)" size="32"><button class="d" id="bb">Ban</button></div>
+<div class="wrap"><table><thead><tr><th>#</th><th>IP</th><th>Name</th><th>Key</th><th>Reason</th><th>Since</th><th>Ends</th><th></th></tr></thead><tbody id="bl"></tbody></table></div>
 <h2>Chat mutes</h2><div class="wrap"><table><thead><tr><th>Name</th><th>Key / IP</th><th>Left</th><th></th></tr></thead><tbody id="ml"></tbody></table></div>
 <h2>Roles</h2><div class="wrap"><table><thead><tr><th>Role</th><th>Colour</th><th>Name colour</th><th>Players</th><th></th></tr></thead><tbody id="rl"></tbody></table></div>
 <h2>Players with roles</h2><div class="wrap"><table><thead><tr><th>Key</th><th>Role</th><th>Last name</th><th>Online</th><th></th></tr></thead><tbody id="rm"></tbody></table></div></section>
@@ -203,7 +203,8 @@ function actions(p){return el('span',{class:'row'},
  btn(p.muted?'Unmute':'Mute',()=>{if(p.muted)run('unmute '+p.id);else{const m=prompt('Mute '+p.name+' for how many minutes? (0 = until unmuted)','10');if(m!==null)run('mute '+p.id+' '+(parseInt(m)||0))}}),
  btn('Update',()=>{if(confirm('Push the current client build to '+p.name+'?'))act('/api/update',{id:p.id},'Update')}),
  btn('Kick',()=>{const r=prompt('Kick '+p.name+'?\nReason (shown to the player, optional):','');if(r!==null)act('/api/kick',{id:p.id,reason:r},'Kick')}),
- btn('Ban',()=>{const r=prompt('Ban '+p.name+' (IP '+p.ip+', name'+(p.key?' and key':'')+')?\nReason (shown to the player, optional):','');if(r!==null)act('/api/ban',{id:p.id,reason:r},'Ban')},'d'))}
+ btn('Ban',()=>{const d=prompt('Ban '+p.name+(p.key?' (their key, and IP '+p.ip+' for a day)':' (IP '+p.ip+' only, they have no key)')+'?\nFor how long: 30m, 12h, 7d, 2w or perm',p.key?'perm':'7d');if(d===null)return;
+  const r=prompt('Reason (shown to the player, optional):','');if(r!==null)act('/api/ban',{id:p.id,reason:r,duration:d.trim()},'Ban')},'d'))}
 function detail(p){if(!p)return el('div');const h=heading(p.q),v=p.vel,dl=el('dl',{class:'kv'});
  const kv=(k,...v)=>dl.append(el('dt',null,k),el('dd',null,...v));
  kv('Player','#'+p.id+' ',nameCell(p));kv('Address',el('span',{class:'mono'},p.ip+':'+p.port));
@@ -304,8 +305,8 @@ $('cmd').onkeydown=e=>{if(e.key==='Enter')$('cmdbtn').click();else if(e.key==='A
 const CMDS=[
 ['Players','players','List everyone online (id, address, key, role, position, speed) in the log',[]],
 ['Players','kick','Disconnect a player; the reason is shown to them',[['id','Player','player'],['reason','Reason','rest',1]],1],
-['Players','ban','Ban a player\'s IP, name and key',[['id','Player','player'],['reason','Reason','rest',1]],1],
-['Players','ban','Ban by IP, name or key (works for offline players)',[['what','Match','select:ip|name|key'],['value','Value','text'],['reason','Reason','rest',1]],1],
+['Players','ban','Ban a player\'s key, and their IP for a day',[['id','Player','player'],['time','30m, 12h, 7d, 2w or perm','text',1],['reason','Reason','rest',1]],1],
+['Players','ban','Ban by IP, name or key (works for offline players)',[['what','Match','select:ip|name|key'],['value','Value','text'],['time','30m, 12h, 7d, 2w or perm','text',1],['reason','Reason','rest',1]],1],
 ['Players','unban','Lift a ban by its number (see bans)',[['n','Ban #','num']]],
 ['Players','bans','List all bans in the log',[]],
 ['Players','update','Push the published client build (or a given build) to everyone or one player',[['who','all / player id / name','text',1,'all'],['build','Build id (optional)','text',1]],1],
@@ -354,8 +355,8 @@ R"P(async function pollTab(){const t=S.tab;try{
  else if(t==='overview'&&$('m-props').checked)S.props=await api('/api/props');
  else if(t==='commands'&&!S.cmdLists){S.cmdLists=1;[S.plugins,S.roles]=await Promise.all([api('/api/plugins'),api('/api/roles')])}
  datalists()}catch(e){}}
-function renderMod(){const bl=$('bl');bl.replaceChildren();if(!S.bans.length)empty(bl,7,'No bans');
- for(const b of S.bans)bl.append(el('tr',null,tdn(b.id),tdn(b.ip||'—'),td(b.name||'—'),td(el('span',{class:'mono'},b.key||'—')),td(b.reason||''),tdn(when(b.when*1000)),
+function renderMod(){const bl=$('bl');bl.replaceChildren();if(!S.bans.length)empty(bl,8,'No bans');
+ for(const b of S.bans)bl.append(el('tr',null,tdn(b.id),tdn((b.ip||'—')+(b.ip_until?' (until '+when(b.ip_until*1000)+')':'')),td(b.name||(b.who?b.who+' (not matched)':'—')),td(el('span',{class:'mono'},b.key||'—')),td(b.reason||''),tdn(when(b.when*1000)),tdn(b.until?when(b.until*1000):'never'),
   td(btn('Unban',()=>act('/api/unban',{ban:b.id},'Unban')))));
  const ml=$('ml');ml.replaceChildren();if(!S.mutes.length)empty(ml,4,'Nobody is muted');
  for(const m of S.mutes){const on=S.players.find(p=>p.name===m.name&&p.muted);
@@ -364,10 +365,10 @@ function renderMod(){const bl=$('bl');bl.replaceChildren();if(!S.bans.length)emp
  for(const r of S.roles.roles){const n=S.roles.members.filter(m=>m.role.toLowerCase()===r.name.toLowerCase()).length;
   rl.append(el('tr',null,td(el('span',{style:'color:'+r.rgb+';font-weight:600'},r.name)),td(el('span',{class:'sw',style:'background:'+r.rgb}),r.rgb),
    td(r.name_rgb?[el('span',{class:'sw',style:'background:'+r.name_rgb}),r.name_rgb]:el('span',{class:'mut'},'default')),tdn(n),
-   td(btn('Delete',()=>{if(confirm('Delete role '+r.name+'?'))run('role delete '+r.name)},'d'))))}
+   td(r.synced?el('span',{class:'mut'},'synced'):btn('Delete',()=>{if(confirm('Delete role '+r.name+'?'))run('role delete '+r.name)},'d'))))}
  const rm=$('rm');rm.replaceChildren();if(!S.roles.members.length)empty(rm,5,'Nobody has a role');
  for(const m of S.roles.members)rm.append(el('tr',null,td(el('span',{class:'mono'},m.key)),td(m.role),td(m.note||'—'),
-  td(m.online?badge('online #'+m.online,'ok'):el('span',{class:'mut'},'offline')),td(btn('Remove role',()=>{if(confirm('Remove '+(m.note||m.key)+'\'s role?'))run('role set '+m.key+' none')}))))}
+  td(m.online?badge('online #'+m.online,'ok'):el('span',{class:'mut'},'offline')),td(m.synced?el('span',{class:'mut'},'synced'):btn('Remove role',()=>{if(confirm('Remove '+(m.note||m.key)+'\'s role?'))run('role set '+m.key+' none')}))))}
 function renderWorld(){const s=S.status;if(!s)return;const wc=$('worldcards');
  const timeIn=el('input',{type:'time',value:s.time_known?clock(s.day_secs):'12:00'}),minIn=el('input',{placeholder:'minutes (optional)',inputmode:'decimal'});
  const chIn=el('input',{value:s.rain_chance,inputmode:'decimal',style:'max-width:80px'}),hzIn=el('input',{value:s.state_hz,inputmode:'numeric',style:'max-width:80px'});
@@ -406,7 +407,7 @@ function renderSessions(){const s=S.status,t=$('sl');t.replaceChildren();
  if(!S.sessions.length)empty(t,8,'Nobody has joined yet');const now=Date.now();
  for(const x of S.sessions)t.append(el('tr',null,td(x.name),tdn(x.id),tdn(x.ip),td(el('span',{class:'mono'},x.key||'—')),tdn(when(x.joined)),
   tdn(x.left?when(x.left):badge('online','ok')),tdn(dur(((x.left||now)-x.joined)/1000)),td(x.left?(RM[x.reason]||'?'):'')))}
-$('bb').onclick=()=>{const v=$('bv').value.trim();if(!v)return;act('/api/ban',{[$('bk').value]:v,reason:$('br').value},'Ban');$('bv').value='';$('br').value=''};
+$('bb').onclick=()=>{const v=$('bv').value.trim();if(!v)return;act('/api/ban',{[$('bk').value]:v,reason:$('br').value,duration:$('bd').value.trim()},'Ban');$('bv').value='';$('br').value=''};
 renderCmds();showTab();tick(true);setInterval(tick,1000);
 </script></body></html>
 )P",

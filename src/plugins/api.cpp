@@ -90,9 +90,13 @@ struct lua_player {
         lua_pushboolean(L, live() && admin_kick(id, reason, &err));
         return 1;
     }
-    int ban(lua_State *L) {  // p:ban([reason]) -> bool: their IP, name and key, like `ban <id>`
+    int ban(lua_State *L) {  // p:ban([reason], [hours]) -> bool: like `ban <id>`
         std::string reason = luaL_optstring(L, 2, ""), err;
-        lua_pushboolean(L, live() && admin_ban(id, "", "", reason, &err) != nullptr);
+        double hours = luaL_optnumber(L, 3, 0);
+        if (!lua_isnoneornil(L, 3) && !(hours > 0 && hours <= 87600)) luaL_error(L, "ban: hours must be above 0, up to 87600");
+        long long secs = hours > 0 ? (long long)(hours * 3600) : BAN_DEFAULT;
+        if (hours > 0 && secs < 1) secs = 1;
+        lua_pushboolean(L, live() && admin_ban(id, "", "", reason, &err, "", secs) != nullptr);
         return 1;
     }
     int send(lua_State *L) {  // p:send(text) -> bool: a line in the player's log (SERVER_TEXT)
@@ -464,8 +468,8 @@ void build_api(plugin &p, api_doc *doc) {
                 "when your plugin unloads. false if they are gone.")
         .method("kick", &lua_player::kick, "reason: string?", "boolean",
                 "Kick with an optional reason shown to them (60 s rejoin block). false if gone.")
-        .method("ban", &lua_player::ban, "reason: string?", "boolean",
-                "Ban their IP, name and key, like `ban <id>`. false if gone.")
+        .method("ban", &lua_player::ban, "reason: string?, hours: number?", "boolean",
+                "Ban their key, and their IP for a day, like `ban <id>`. No hours = permanent. false if gone.")
         .method("send", &lua_player::send, "text: string", "boolean", "A line in their log (<= 200 bytes). false if gone.");
     cls.addFunction("__tostring", &lua_player::to_string).addFunction("__eq", &lua_player::equals).endClass();
 

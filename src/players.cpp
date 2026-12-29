@@ -155,7 +155,7 @@ bool on_waiting_packet(const sockaddr_in &from, uint8_t *packet, int len) {
     const std::string &key = ready.slot.key_id;
     if (const ban_entry *ban = ban_match("", "", key)) {
         log_line("refused %s '%s': key %s is banned (#%u)", addr_str(from), ready.slot.name.c_str(), key.c_str(), ban->id);
-        refuse_text(from, otp::RF_BANNED, ban->reason);
+        refuse_text(from, otp::RF_BANNED, ban_text(*ban));
         return true;
     }
     for (auto &session : g_removed_sessions)
@@ -222,9 +222,9 @@ void on_join(const sockaddr_in &from, const uint8_t *body, int body_len) {
     }
     if (const ban_entry *ban = ban_match(ip_str(from), name)) {
         uint8_t refuse[2 + otp::MAX_SERVER_TEXT];
-        send_msg(from, otp::REFUSE, 0, refuse, reason_body(refuse, otp::RF_BANNED, ban->reason));
+        send_msg(from, otp::REFUSE, 0, refuse, reason_body(refuse, otp::RF_BANNED, ban_text(*ban)));
         if (player_slot *player = find_player_by_nonce(join.nonce))  // (only after a ban edit by hand)
-            kick_player(*player, otp::RM_BANNED, ban->reason);
+            kick_player(*player, otp::RM_BANNED, ban_text(*ban));
         log_line("refused %s '%s': banned (#%u)", addr_str(from), name.c_str(), ban->id);
         return;
     }

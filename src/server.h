@@ -238,7 +238,12 @@ struct ban_entry {
     std::string ip, name, reason;  // ip or name may be empty (not matched)
     long long when;                // unix time
     std::string key;               // player key id (16 hex digits), empty = not matched
+    long long until = 0;           // unix time the ban ends, 0 = permanent
+    long long ip_until = 0;        // unix time the IP stops matching (an id ban blocks the IP for a short time only), 0 = as `until`
+    std::string who;               // the player's name when banned by id: only shown, never matched
 };
+constexpr long long BAN_DEFAULT = -1;  // admin_ban without a duration: permanent, but an IP alone gets 7 days
+
 struct removed_session {  // recently kicked/banned sessions: refuse their JOINs, repeat the notice to their stray packets
     uint16_t id;
     uint32_t nonce;
@@ -253,18 +258,24 @@ extern std::vector<removed_session> g_removed_sessions;
 std::string ip_str(const sockaddr_in &addr);
 int reason_body(uint8_t *out, uint8_t code, const std::string &reason);
 void bans_load();
+void bans_tick();                                  // drops bans that ended
+std::string ban_text(const ban_entry &ban);        // what the player is told: the reason and when it ends
+std::string ban_left(long long until);             // "3 d 4 h", "permanent" for 0
+bool ban_duration(const std::string &text, long long *secs);  // 30m | 12h | 7d | 2w | perm (0)
+long long take_ban_duration(std::string *reason);  // a duration at the start of the reason is cut off; else BAN_DEFAULT
 const ban_entry *ban_match(const std::string &ip, const std::string &name, const std::string &key = "");
 bool key_id_ok(const std::string &key_id);
 player_slot *find_player(uint16_t id);
 void kick_player(player_slot &player, uint8_t kind, const std::string &reason);
 bool admin_kick(uint16_t id, const std::string &reason_in, std::string *err);
 const ban_entry *admin_ban(uint16_t id, std::string ip, std::string name, const std::string &reason_in, std::string *err,
-                           std::string key = "");
+                           std::string key = "", long long secs = BAN_DEFAULT);
 bool admin_unban(uint32_t id);
 int admin_update(const std::string &target, const std::string &build, std::string *err);
 
 // ---- admin/roles.cpp: player keys and roles (docs/04 "Player keys and roles") ----
 void roles_load();
+void roles_tick();  // reads <layouts>\_roles_synced.txt again when it changed
 void send_roles(const sockaddr_in &to);
 const char *role_of(const player_slot &player);  // "" = plain member
 void send_challenge(player_slot &player);
@@ -272,7 +283,7 @@ bool key_proven(player_slot &player, const uint8_t *body, int body_len);  // a v
 void key_accepted(player_slot &player);                                    // a joined player's key: note, log, role to everyone
 void on_auth_proof(player_slot &player, const uint8_t *body, int body_len);
 void role_cmd(const char *line);
-std::string roles_json();  // for the admin page: {roles: [{name, rgb, name_rgb}], members: [{key, role, note, online}]}
+std::string roles_json();  // for the admin page: {roles: [{name, rgb, name_rgb}], members: [{key, role, note, online, synced}]}
 // role name ("" = member) and colours (0xRRGGBB; name_rgb NAME_RGB_DEFAULT = default), as PLAYER_ROLE sends them
 void role_info(const player_slot &player, std::string *name, uint32_t *role_rgb, uint32_t *name_rgb);
 

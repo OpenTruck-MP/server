@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Offline test of what the server does with strangers (docs/04): the player key is required, sessions per IP, rate limits,
-prop roles, broken STATE numbers. Stdlib only. Starts its own servers on 43101.. at the same time (about 15 s).
+prop roles, broken STATE numbers, bans that end. Stdlib only. Starts its own servers on 43101.. at the same time (about 15 s).
 
   python -I tools/guard_test.py [server exe]
 
@@ -87,11 +87,17 @@ def prop(pid=0, path=b'/model/a.pmd'):
     return struct.pack('<I3d4fQQBB', pid, 1, 2, 3, 1, 0, 0, 0, 0, 0, 0, len(path)) + path
 
 
-def server(port, *args, roles=''):
+def server(port, *args, roles='', bans='', synced=''):
     tmp = tempfile.mkdtemp(prefix='ot_guard_')
     if roles:
         with open(os.path.join(tmp, '_roles.txt'), 'w') as f:
             f.write(roles)
+    if synced:
+        with open(os.path.join(tmp, '_roles_synced.txt'), 'w') as f:
+            f.write(synced)
+    if bans:
+        with open(os.path.join(tmp, '_bans.txt'), 'w') as f:
+            f.write(bans)
     cmd = os.path.join(tmp, 'cmd.txt')
     out = open(os.path.join(tmp, 'server.log'), 'w')
     p = subprocess.Popen([EXE, '--port', str(port), '--http', 'off', '--plugins', 'off', '--layouts', tmp, '--cmd', cmd, *args],
@@ -222,7 +228,110 @@ def test_props():
         srv.kill()
 
 
-threads = [threading.Thread(target=t) for t in (test_auth, test_limits, test_props)]
+def refused(port, name, key):
+    """The text of the ban refusal, None if they got in (they leave again)."""
+    p = Peer(port, name, key)
+    p.join(0.8)
+    body = p.refusal()
+    p.send(LEAVE)
+    if body is None or body[0] != 4:
+        return None
+    return body[2:2 + body[1]].decode() if len(body) > 1 else ''
+
+
+def test_bans():
+    now, old, short, over = int(time.time()), Key(), Key(), Key()
+    lines = [f'1\t-\t-\t{now}\told\t{old.id}',  # a line from before bans could end
+             f'2\t-\t-\t{now}\tshort\t{short.id}\t{now + 6}\t0\tsam',
+             f'3\t-\t-\t{now - 100}\tover\t{over.id}\t{now - 10}\t0\t',
+             f'4\t-\toldname\t{now}\t']
+    srv, cmd = server(43104, bans='\n'.join(lines) + '\n')
+    path = os.path.join(os.path.dirname(cmd), '_bans.txt')
+
+    def saved():
+        with open(path) as f:
+            return [x.rstrip('\n').split('\t') for x in f if not x.startswith('#')]
+
+    try:
+        check(refused(43104, 'short', short) == 'short (ends in 1 min)', 'a timed ban is refused and says when it ends')
+        check(refused(43104, 'old', old) == 'old', 'a ban from an old file is permanent')
+        check(refused(43104, 'OldName', Key()) == '', 'a name ban from an old file still works')
+        check(refused(43104, 'over', over) is None, 'a ban that ended while the server was off is gone')
+        time.sleep(max(0, now + 7.5 - time.time()))
+        check(refused(43104, 'short', short) is None, 'a timed ban ends by itself')
+        check([b[0] for b in saved()] == ['1', '4'], 'ended bans leave the file')
+
+        bob, eve = Peer(43104, 'bob', Key()), Peer(43104, 'eve', Key())
+        check(bob.join() and eve.join(), 'two players from one address')
+        command(cmd, f'ban {bob.id} 3d ramming')
+        bob.pump(0.3)
+        eve.pump(0.3)
+        check(any(t == PLAYER_REMOVE and p == bob.id and b'ramming (ends in 3 d)' in b for t, p, b in bob.got),
+              'ban by id: they are told the reason and the time')
+        check(not any(t == PLAYER_REMOVE and p == eve.id for t, p, _ in eve.got), 'others at that address stay on')
+        ban = saved()[-1]
+        check(ban[5] == bob.key.id and ban[2] == '-' and ban[8] == 'bob' and int(ban[6]) - int(ban[3]) == 3 * 86400
+              and int(ban[7]) - int(ban[3]) == 86400, 'ban by id: key for 3 days, address for 1, no name')
+        check(refused(43104, 'new', Key()) == 'ramming (ends in 3 d)', 'a new key from that address is refused')
+        command(cmd, f'unban {ban[0]}')
+        check(refused(43104, 'bob', bob.key) is None, 'unban lets them back in')
+
+        for line, secs, reason in ((f'ban key {bob.key.id} no time', 0, 'no time'), ('ban ip 192.0.2.7', 7 * 86400, ''),
+                                   ('ban ip 192.0.2.8 perm bot', 0, 'bot'), ('ban name nasty 2w', 14 * 86400, ''),
+                                   ('ban name nasty2 5 times', 0, '5 times')):
+            command(cmd, line)
+            ban = saved()[-1]
+            until = int(ban[6])
+            check((until - int(ban[3]) if until else 0) == secs and ban[4] == reason, f"'{line.replace(bob.key.id, '<key>')}'")
+    finally:
+        srv.kill()
+
+
+def test_synced_roles():
+    a_key, b_key = Key(), Key()
+    base = '# opentruck roles\nrole Owner #ff8c1a\nrole Tester #40c0ff\n'
+    srv, cmd = server(43105, synced=base + f'player {a_key.id} Owner - Boss\nplayer {b_key.id} Owner - Bee\n',
+                      roles=f'role Helper #00ff00\nplayer {b_key.id} Helper - bee\n')
+    path = os.path.join(os.path.dirname(cmd), '_roles_synced.txt')
+
+    def role(peer, of):  # the last PLAYER_ROLE about `of`
+        got = [b for t, p, b in peer.got if t == 0x42 and p == of]
+        return got[-1][9:9 + got[-1][8]].decode() if got else None
+
+    def placed(peer):
+        peer.got.clear()
+        peer.send(PROP_SET, prop())
+        peer.pump(0.4)
+        return peer.has(PROP_SET)
+
+    def wait(peer, others, want):
+        end = time.monotonic() + 8
+        while time.monotonic() < end and role(peer, peer.id) != want:
+            for p in others:
+                p.send(KEEPALIVE)
+            peer.pump(0.3)
+        return role(peer, peer.id) == want
+
+    try:
+        a, b = Peer(43105, 'a', a_key), Peer(43105, 'b', b_key)
+        check(a.join() and b.join(), 'synced roles: two players join')
+        a.pump(0.4)
+        check(role(a, a.id) == 'Owner', 'a synced role counts')
+        check(role(a, b.id) == 'Helper', '_roles.txt wins over the synced list')
+        check(placed(a), 'a synced Owner may place props')
+        with open(path + '.new', 'w') as f:
+            f.write(base + f'player {a_key.id} Tester - Boss\n')
+        os.replace(path + '.new', path)
+        check(wait(a, (a, b), 'Tester'), 'a changed list counts without a restart')
+        os.remove(path)
+        check(wait(a, (a, b), ''), 'no list: the role is gone')
+        with open(os.path.join(os.path.dirname(cmd), '_roles.txt')) as f:
+            check('Tester' not in f.read(), 'synced roles are not written to _roles.txt')
+    finally:
+        srv.kill()
+
+
+threads = [threading.Thread(target=t) for t in (test_auth, test_limits, test_props, test_bans, test_synced_roles)]
 crashed = []
 threading.excepthook = lambda e: (crashed.append(e), sys.__excepthook__(e.exc_type, e.exc_value, e.exc_traceback))
 for t in threads:

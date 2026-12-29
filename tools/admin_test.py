@@ -138,14 +138,14 @@ def main():
     st, _ = api('/api/kick', {'id': 65000})
     check(st == 404, 'kick of an unknown id -> 404')
 
-    # ban bob by id: IP + name; then a fresh session with his name is refused
+    # ban bob by id: he has no key, so his IP for 7 days; a fresh session is refused
     st, body = api('/api/ban', {'id': bob.id, 'reason': 'test ban'})
     ban_id = json.loads(body)['ban']['id'] if st == 200 else 0
     check(st == 200 and ban_id, 'POST /api/ban id -> 200')
     r = bob.recv_until((PLAYER_REMOVE,), about=bob.id)
-    check(r and r[2][0] == 5 and text(r[2]) == 'test ban', 'banned player gets RM_BANNED + reason')
+    check(r and r[2][0] == 5 and text(r[2]) == 'test ban (ends in 7 d)', 'banned player gets RM_BANNED + reason')
     r = Player(a.host, a.port, bob.name).join()
-    check(r and r[0] == REFUSE and r[2][0] == 4 and text(r[2]) == 'test ban', 'banned player rejoining -> REFUSE RF_BANNED + reason')
+    check(r and r[0] == REFUSE and r[2][0] == 4 and text(r[2]) == 'test ban (ends in 7 d)', 'banned player rejoining -> REFUSE RF_BANNED + reason')
     st, body = api('/api/bans')
     check(st == 200 and any(b['id'] == ban_id and b['ip'] == '127.0.0.1' for b in json.loads(body)), 'ban listed with IP')
     st, _ = api('/api/unban', {'ban': ban_id})
@@ -162,6 +162,12 @@ def main():
     st, _ = api('/api/ban', {'ip': '999.1.1.1'})
     check(st == 400, 'ban of a bad IP -> 400')
     api('/api/unban', {'ban': name_ban})
+    st, _ = api('/api/ban', {'name': 'x' + tag, 'duration': 'soon'})
+    check(st == 400, 'ban with a bad duration -> 400')
+    st, body = api('/api/ban', {'name': 'x' + tag, 'duration': '12h'})
+    ban = json.loads(body)['ban'] if st == 200 else {}
+    check(st == 200 and ban['until'] - ban['when'] == 12 * 3600, 'ban for 12h')
+    api('/api/unban', {'ban': ban.get('id', 0)})
 
     print('%d failure(s)' % failures)
     sys.exit(1 if failures else 0)

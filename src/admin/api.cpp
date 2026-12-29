@@ -5,7 +5,7 @@
 //   GET  /api/bans | /api/mutes | /api/jobs | /api/plugins | /api/props | /api/roles | /api/sessions | /api/cities
 //   GET  /api/log?after=<seq> | /api/chat?after=<seq>   lines newer than seq
 //   POST /api/kick     id, reason
-//   POST /api/ban      id | ip | name | key, reason    (id bans that player's IP, name and key)
+//   POST /api/ban      id | ip | name | key, reason, duration (30m 12h 7d 2w perm)   (id: their key, and their IP for a day)
 //   POST /api/unban    ban
 //   POST /api/update   [id | name] [build]   (no id/name = everyone; CLIENT_UPDATE, docs/04 "Client update")
 //   POST /api/cmd      line   any server_cmd.txt line; replies with the log lines it caused
@@ -18,7 +18,8 @@
 static std::string ban_json(const ban_entry &ban) {
     return "{\"id\":" + std::to_string(ban.id) + ",\"ip\":" + json_str(ban.ip) + ",\"name\":" + json_str(ban.name) +
            ",\"key\":" + json_str(ban.key) + ",\"reason\":" + json_str(ban.reason) + ",\"when\":" + std::to_string(ban.when) +
-           "}";
+           ",\"until\":" + std::to_string(ban.until) + ",\"ip_until\":" + std::to_string(ban.ip_until) + ",\"who\":" +
+           json_str(ban.who) + "}";
 }
 static std::string vec_json(const float *v, int n) {
     std::string json = "[";
@@ -227,7 +228,10 @@ bool api_handle(bool get, bool post, const std::string &path, std::map<std::stri
     if (path == "/api/ban") {
         unsigned long id = number_param("id");
         if (id > 0xffff) return fail(400, "bad id");
-        const ban_entry *ban = admin_ban((uint16_t)id, params["ip"], params["name"], params["reason"], &err, params["key"]);
+        long long secs = BAN_DEFAULT;
+        if (!params["duration"].empty() && !ban_duration(params["duration"], &secs))
+            return fail(400, "duration: 30m, 12h, 7d, 2w or perm");
+        const ban_entry *ban = admin_ban((uint16_t)id, params["ip"], params["name"], params["reason"], &err, params["key"], secs);
         if (!ban) return fail(id ? 404 : 400, err);
         return ok("{\"ok\":true,\"ban\":" + ban_json(*ban) + "}");
     }
