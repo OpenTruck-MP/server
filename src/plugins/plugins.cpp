@@ -105,6 +105,7 @@ void unload(plugin &p, const std::string &why, bool run_on_unload) {
     world_release(p);
     net_release(p);
     contact_release(p);
+    zones_release(p);
     for (auto &list : p.handlers) list.clear();
     p.commands.clear();
     p.timers.clear();
@@ -339,6 +340,7 @@ void plugins_tick() {
     }
     flush_deferred();
     contact_tick();
+    zones_tick();
     rebuild_bundles();  // after a fault unloaded one
     if (now - g_last_positions_ms >= 500) {  // onPositions at 2 Hz
         g_last_positions_ms = now;

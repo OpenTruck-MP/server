@@ -22,7 +22,7 @@ constexpr size_t MAX_TIMERS = 1000;
 // generated typings (typings.cpp). Names are static: Luau keeps the debug-name pointer.
 enum event_id {
     EV_LOAD, EV_UNLOAD, EV_TICK, EV_PLAYER_JOIN, EV_PLAYER_LEAVE, EV_JOIN_REQUEST, EV_WEATHER_ROLL, EV_POSITIONS, EV_PAUSE,
-    EV_RESUME, EV_CHAT, EV_CLIENT_MESSAGE, EV_CONTACT, EV_COUNT
+    EV_RESUME, EV_CHAT, EV_CLIENT_MESSAGE, EV_CONTACT, EV_ZONE_ENTER, EV_ZONE_EXIT, EV_COUNT
 };
 struct event_info {
     const char *name, *handler, *doc;
@@ -56,6 +56,12 @@ inline const event_info EVENTS[EV_COUNT] = {
      "glancing hit between two updates can be missed). Once per touch: again only after they were 0.5 m apart. Sizes are "
      "estimates from the wheel positions (generic for clients older than 2026-10-17). Also fires for ghosts "
      "(contact.ghosted)."},
+    {"onZoneEnter", "(p: Player, zone: Zone) -> ()",
+     "A player's truck drove into one of your zones (ot.zones), or was in it when you made it. Checked 10 times a second from "
+     "their positions; driving through a small zone between two checks counts, as an enter and an exit."},
+    {"onZoneExit", "(p: Player, zone: Zone) -> ()",
+     "A player's truck left one of your zones: 2 m past the edge, so parking on it doesn't repeat. Also when they leave the "
+     "server (p.online is false then)."},
 };
 // remove_reason (otp.h) as plugins see it; LeaveReason in the typings.
 inline const char *const LEAVE_REASONS[] = {"left", "timeout", "replaced", "shutdown", "kicked", "banned"};
@@ -163,6 +169,12 @@ void build_contact_api(lua_State *L, api_doc *doc);  // the opentruck table is o
 void contact_api_types(api_doc *doc);
 void contact_release(plugin &p);  // unloading: its beforeContact registrations go
 void contact_tick();              // from plugins_tick: only does work while some plugin listens
+
+// ---- api_zones.cpp: ot.zones (onZoneEnter / onZoneExit are events: EVENTS above) ----
+void build_zones_api(lua_State *L, api_doc *doc);  // the opentruck table is on top of the stack
+void zones_api_types(api_doc *doc);
+void zones_release(plugin &p);  // unloading: its zones go
+void zones_tick();              // from plugins_tick
 
 // ---- api_chat.cpp: onCommand, ot.say (onChat is an event: EVENTS above) ----
 void build_chat_api(lua_State *L, api_doc *doc);  // the opentruck table is on top of the stack

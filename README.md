@@ -72,6 +72,7 @@ python tools/layout_test.py
 python tools/attach_test.py
 python tools/guard_test.py
 python tools/fuzz_accessories.py server
+python tools/zone_test.py
 ```
 
 `admin_test.py` and `prop_test.py` need a test server started with `--auth optional --prop-roles all`, the top of each file says how. `fake_client.py` is a fake player you can drive around.

@@ -424,6 +424,7 @@ void build_api(plugin &p, api_doc *doc) {
         props_api_types(doc);
         raycast_api_types(doc);
         contact_api_types(doc);
+        zones_api_types(doc);
     }
     auto cls = luabridge::getGlobalNamespace(L).beginClass<lua_player>("Player");
     player_binder<decltype(cls)>{cls, doc}
@@ -491,6 +492,7 @@ void build_api(plugin &p, api_doc *doc) {
     build_raycast_api(L, doc);
     build_net_api(L, doc);
     build_contact_api(L, doc);
+    build_zones_api(L, doc);
     lua_pushinteger(L, API_VERSION);
     lua_setfield(L, -2, "api");
     lua_newtable(L);
