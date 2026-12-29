@@ -7,6 +7,7 @@ prop roles, broken STATE numbers, bans that end. Stdlib only. Starts its own ser
 Prints PASS/FAIL per check; exit code = failures.
 """
 import os
+import shutil
 import socket
 import struct
 import subprocess
@@ -24,6 +25,7 @@ JOIN, WELCOME, REFUSE, LEAVE, KEEPALIVE, PLAYER_ADD, PLAYER_REMOVE, INFO_REQ, IN
 STATE, ACCESSORIES, PROP_SET, PROP_REMOVE, PROP_LIST, PROP_LAYOUT, CHAT_SEND = 0x10, 0x11, 0x14, 0x15, 0x16, 0x17, 0x60
 HDR = struct.Struct('<HBBIHH')
 fails, lock = [], threading.Lock()
+started = []  # (server process, its temp folder)
 
 
 def check(ok, what):
@@ -99,9 +101,10 @@ def server(port, *args, roles='', bans='', synced=''):
         with open(os.path.join(tmp, '_bans.txt'), 'w') as f:
             f.write(bans)
     cmd = os.path.join(tmp, 'cmd.txt')
-    out = open(os.path.join(tmp, 'server.log'), 'w')
-    p = subprocess.Popen([EXE, '--port', str(port), '--http', 'off', '--plugins', 'off', '--layouts', tmp, '--cmd', cmd, *args],
-                         stdout=out, stderr=out)
+    with open(os.path.join(tmp, 'server.log'), 'w') as out:
+        p = subprocess.Popen([EXE, '--port', str(port), '--http', 'off', '--plugins', 'off', '--layouts', tmp, '--cmd', cmd, *args],
+                             stdout=out, stderr=out)
+    started.append((p, tmp))
     time.sleep(0.7)
     return p, cmd
 
@@ -338,5 +341,11 @@ for t in threads:
     t.start()
 for t in threads:
     t.join()
+for p, tmp in started:
+    p.wait()
+    if fails or crashed:
+        print('server folder:', tmp)
+    else:
+        shutil.rmtree(tmp, ignore_errors=True)
 print(f'{len(fails)} failed' + (f', {len(crashed)} crashed' if crashed else ''))
 sys.exit(len(fails) + len(crashed))

@@ -18,6 +18,7 @@ Prints PASS/FAIL per check; exit code = failures.
 import argparse
 import os
 import random
+import shutil
 import socket
 import struct
 import subprocess
@@ -172,7 +173,7 @@ def traffic_create(car, paths, chain='traffic.magnum', trailer='truck_semi'):
 
 def run_server(a):
     if a.live:  # a server that is already running (--traffic shared), its log file given: only what this run appends counts
-        log_path, log, srv = a.live, None, None
+        log_path, log, srv, tmp = a.live, None, None, None
         log_start = os.path.getsize(log_path)
     else:
         tmp = tempfile.mkdtemp(prefix='ot_fuzz_')
@@ -264,7 +265,9 @@ def run_server(a):
         f.seek(log_start)
         text = f.read().decode('utf-8', errors='replace')
     check(text.count('refused') >= len(bad_cases()), 'server log names the refusals (%d lines)' % text.count('refused'))
-    if a.keep:
+    if tmp and not a.keep and not failures:
+        shutil.rmtree(tmp, ignore_errors=True)
+    elif a.keep or tmp:
         print('server log:', log_path)
 
 

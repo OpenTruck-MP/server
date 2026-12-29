@@ -9,9 +9,18 @@ import socket, struct, sys, time, random
 HOST = sys.argv[1] if len(sys.argv) > 1 else '127.0.0.1'
 PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 42870
 MAGIC, VER = 0x544F, 1
-JOIN, WELCOME, PROP_SET, PROP_REMOVE, PROP_LIST, LEAVE = 0x01, 0x02, 0x14, 0x15, 0x16, 0x04
+JOIN, WELCOME, PROP_SET, PROP_REMOVE, PROP_LIST, LEAVE, KEEPALIVE = 0x01, 0x02, 0x14, 0x15, 0x16, 0x04, 0x05
 PROP_FMT = '<I3d4fQQBB'  # prop_body, 62 bytes
 assert struct.calcsize(PROP_FMT) == 62
+
+clients = []
+
+
+def keepalive():
+    """The server drops a player after 5 s of silence, also the one that isn't being pumped."""
+    for c in clients:
+        if c.id and time.time() - c.sent > 1:
+            c.send(KEEPALIVE)
 
 
 class Client:
@@ -20,9 +29,12 @@ class Client:
         self.s.settimeout(0.05)
         self.seq, self.id, self.name = 0, 0, name
         self.props, self.removed, self.lists = {}, [], []
+        self.sent = 0.0
+        clients.append(self)
 
     def send(self, typ, body=b''):
         self.seq += 1
+        self.sent = time.time()
         self.s.sendto(struct.pack('<HBBIHH', MAGIC, VER, typ, self.seq, self.id, 0) + body, (HOST, PORT))
 
     def join(self):
@@ -37,6 +49,7 @@ class Client:
     def pump(self, secs):
         end = time.time() + secs
         while time.time() < end:
+            keepalive()
             try:
                 d, _ = self.s.recvfrom(2048)
             except socket.timeout:

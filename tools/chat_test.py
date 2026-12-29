@@ -11,6 +11,7 @@ a player who left can't post. Prints PASS/FAIL per check; exit code = failures.
 import argparse
 import os
 import random
+import shutil
 import socket
 import struct
 import subprocess
@@ -123,7 +124,7 @@ def main():
     ap.add_argument('--exe', default=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                                                   'build', 'server', 'Release', 'opentruck_server.exe'))
     ap.add_argument('--port', type=int, default=42993)
-    ap.add_argument('--keep', action='store_true', help='leave the temp folder (server log) behind')
+    ap.add_argument('--keep', action='store_true', help='leave the temp folder (server log) behind; a failed run always does')
     a = ap.parse_args()
 
     tmp = tempfile.mkdtemp(prefix='ot_chat_')
@@ -206,6 +207,7 @@ def main():
         pump_all(everyone)
         check(any(l[1] == 'private' and l[6] == 'by id' for l in C.unique()), '/w <id> works')
         A.clear()
+        pump_all(everyone, 2)  # or the rate limit eats it
         A.say('/msg nobody hi')
         pump_all(everyone)
         check(any(l[1] == 'system' and "No player 'nobody'" in l[6] for l in A.unique()), '/msg to an unknown name -> system reply')
@@ -276,8 +278,10 @@ def main():
         chat_log = [ln.rstrip() for ln in f if 'chat:' in ln]
     check(any('alice: hello world ok' in ln for ln in chat_log), 'chat is in the server log')
     print('\n'.join('  log: ' + ln for ln in chat_log[:40]))
-    if a.keep:
+    if a.keep or failures:
         print('server folder:', tmp)
+    else:
+        shutil.rmtree(tmp, ignore_errors=True)
     print(f'{failures} failure(s)')
     sys.exit(failures)
 

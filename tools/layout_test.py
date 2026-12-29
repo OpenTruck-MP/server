@@ -3,7 +3,7 @@ usage: python tools/layout_test.py [server_exe] [port]
   default exe build/server/Release/opentruck_server.exe, port 42871. Starts its own server with a temporary --layouts folder:
   save/clear/load a named layout, list, bad name, then restart the server and check the autosave restored the props.
 """
-import os, socket, struct, subprocess, sys, tempfile, time, random
+import os, shutil, socket, struct, subprocess, sys, tempfile, time, random
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXE = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'build', 'server', 'Release', 'opentruck_server.exe')
@@ -129,4 +129,6 @@ c2.layout(LO_DELETE, 'event1')
 check(any("deleted layout 'event1'" in t for t in c2.texts) and not os.path.exists(os.path.join(DIR, 'event1.props')), 'delete')
 c2.leave()
 srv.kill()
-print('RESULT PASS  (layouts dir ' + DIR + ')')
+srv.wait()
+shutil.rmtree(DIR, ignore_errors=True)
+print('RESULT PASS')
