@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <time.h>
 #include <map>
 
 #include "server.h"
@@ -26,9 +27,9 @@ static std::map<uint16_t, chat_state> g_chat;  // player id ->
 
 struct mute_entry {
     std::string key, ip, name;  // key set: matches the key only; else the IP
-    uint64_t until_ms;          // 0 = until unmute / server restart
+    long long until;            // unix time, 0 = until unmute
 };
-static std::vector<mute_entry> g_mutes;  // in memory only
+static std::vector<mute_entry> g_mutes;  // kept in <layouts>\_mutes.txt
 
 struct chat_copy {  // CHAT_MSG second copy (UDP): sent on the next tick
     sockaddr_in to;
@@ -125,10 +126,50 @@ void chat_tick() {
 }
 
 // ---- mutes ----
+static std::string mutes_path() { return g_layout_dir + OT_SLASH "_mutes.txt"; }
+static void mutes_save() {
+    CreateDirectoryA(g_layout_dir.c_str(), NULL);
+    std::string tmp = mutes_path() + ".tmp";
+    FILE *out = fopen(tmp.c_str(), "w");
+    if (!out) {
+        log_line("mutes: cannot write %s", tmp.c_str());
+        return;
+    }
+    fprintf(out, "# opentruck mutes, tab-separated: key ip until name ('-' = no key / no ip; until = unix time, 0 = until unmute)\n");
+    for (auto &mute : g_mutes)
+        fprintf(out, "%s\t%s\t%lld\t%s\n", mute.key.empty() ? "-" : mute.key.c_str(), mute.ip.empty() ? "-" : mute.ip.c_str(),
+                mute.until, mute.name.c_str());
+    bool ok = !ferror(out);
+    fclose(out);
+    if (!ok || !MoveFileExA(tmp.c_str(), mutes_path().c_str(), MOVEFILE_REPLACE_EXISTING)) {
+        log_line("mutes: cannot write %s", mutes_path().c_str());
+        DeleteFileA(tmp.c_str());
+    }
+}
 static void prune_mutes() {
-    uint64_t now = now_ms();
+    long long now = (long long)time(nullptr);
+    size_t before = g_mutes.size();
     for (size_t i = g_mutes.size(); i-- > 0;)
-        if (g_mutes[i].until_ms && now >= g_mutes[i].until_ms) g_mutes.erase(g_mutes.begin() + i);
+        if (g_mutes[i].until && now >= g_mutes[i].until) g_mutes.erase(g_mutes.begin() + i);
+    if (g_mutes.size() != before) mutes_save();
+}
+void mutes_load() {
+    FILE *in = fopen(mutes_path().c_str(), "r");
+    if (!in) return;
+    char line[256];
+    while (fgets(line, sizeof line, in)) {
+        if (line[0] == '#') continue;
+        line[strcspn(line, "\r\n")] = 0;
+        char key[17] = {}, ip[16] = {};
+        long long until = 0;
+        int name_at = 0;
+        if (sscanf(line, "%16s %15s %lld%n", key, ip, &until, &name_at) < 3) continue;
+        mute_entry mute = {strcmp(key, "-") ? key : "", strcmp(ip, "-") ? ip : "", line[name_at] == '\t' ? line + name_at + 1 : "", until};
+        if (mute.key.empty() ? !mute.ip.empty() : key_id_ok(mute.key)) g_mutes.push_back(mute);
+    }
+    fclose(in);
+    prune_mutes();
+    if (!g_mutes.empty()) log_line("mutes: %zu loaded from %s", g_mutes.size(), mutes_path().c_str());
 }
 static mute_entry *find_mute(const player_slot &player) {
     prune_mutes();
@@ -139,19 +180,16 @@ static mute_entry *find_mute(const player_slot &player) {
     return nullptr;
 }
 static std::string mute_left(const mute_entry &mute) {
-    if (!mute.until_ms) return "until an admin unmutes you";
-    uint64_t left = mute.until_ms > now_ms() ? mute.until_ms - now_ms() : 0;
-    char text[48];
-    snprintf(text, sizeof text, "for %llu more min", (unsigned long long)((left + 59999) / 60000));
-    return text;
+    if (!mute.until) return "until an admin unmutes you";
+    return "for " + std::to_string((mute.until - (long long)time(nullptr) + 59) / 60) + " more min";
 }
 
 std::vector<mute_info> chat_mutes() {
     prune_mutes();
     std::vector<mute_info> out;
-    uint64_t now = now_ms();
+    long long now = (long long)time(nullptr);
     for (auto &mute : g_mutes)
-        out.push_back({mute.name, mute.key.empty() ? mute.ip : mute.key, mute.until_ms ? mute.until_ms - now : 0});
+        out.push_back({mute.name, mute.key.empty() ? mute.ip : mute.key, mute.until ? (uint64_t)(mute.until - now) * 1000 : 0});
     return out;
 }
 bool chat_muted(const player_slot &player) { return find_mute(player) != nullptr; }
@@ -299,26 +337,44 @@ bool chat_cmd(const char *line) {
         return true;
     }
     if (!strcmp(verb, "mute") || !strcmp(verb, "unmute")) {
+        char who[64] = {};
+        if (verb[0] == 'u' && sscanf(rest, "%63s", who) == 1 && (key_id_ok(who) || strchr(who, '.'))) {  // they may be offline
+            for (size_t i = 0; i < g_mutes.size(); i++)
+                if (who == (g_mutes[i].key.empty() ? g_mutes[i].ip : g_mutes[i].key)) {
+                    log_line("chat: unmuted %s (%s)", g_mutes[i].name.c_str(), who);
+                    g_mutes.erase(g_mutes.begin() + i);
+                    mutes_save();
+                    for (auto &player : g_players)
+                        if (player.used && (player.key_id == who || ip_str(player.addr) == who)) chat_system(player, "You can chat again.");
+                    return true;
+                }
+            log_line("cmd: %s isn't muted (mutes lists them)", who);
+            return true;
+        }
         unsigned id = 0;
         int minutes = DEFAULT_MUTE_MIN;
         int got = sscanf(rest, "%u %d", &id, &minutes);
         player_slot *player = got >= 1 && id && id <= 0xffff ? find_player((uint16_t)id) : nullptr;
         if (!player) {
-            log_line("cmd: usage: mute <player id> [minutes, 0 = until unmute] | unmute <player id>");
+            log_line("cmd: usage: mute <player id> [minutes, 0 = until unmute] | unmute <player id, key or ip>");
             return true;
         }
         if (verb[0] == 'u') {
             size_t before = g_mutes.size();
             while (mute_entry *mute = find_mute(*player)) g_mutes.erase(g_mutes.begin() + (mute - g_mutes.data()));
             log_line("chat: unmuted %s (%zu entries)", player->name.c_str(), before - g_mutes.size());
-            if (before != g_mutes.size()) chat_system(*player, "You can chat again.");
+            if (before != g_mutes.size()) {
+                mutes_save();
+                chat_system(*player, "You can chat again.");
+            }
             return true;
         }
         if (minutes < 0) minutes = DEFAULT_MUTE_MIN;
         mute_entry mute = {player->key_id, player->key_id.empty() ? ip_str(player->addr) : "", player->name,
-                           minutes ? now_ms() + (uint64_t)minutes * 60000 : 0};
+                           minutes ? (long long)time(nullptr) + minutes * 60LL : 0};
         if (mute_entry *old = find_mute(*player)) *old = mute;
         else g_mutes.push_back(mute);
+        mutes_save();
         log_line("chat: muted %s (%s) %s", player->name.c_str(), mute.key.empty() ? mute.ip.c_str() : mute.key.c_str(),
                  minutes ? (std::to_string(minutes) + " min").c_str() : "until unmute");
         chat_system(*player, "An admin muted you " + mute_left(mute) + ".");

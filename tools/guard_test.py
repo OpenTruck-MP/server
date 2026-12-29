@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Offline test of what the server does with strangers (docs/04): the player key is required, sessions per IP, rate limits,
-prop roles, broken STATE numbers, bans that end. Stdlib only. Starts its own servers on 43101.. at the same time (about 15 s).
+prop roles, broken STATE numbers, bans that end, the allowlist, mutes after a restart. Stdlib only. Starts its own servers on 43101.. at the same time (about 15 s).
 
   python -I tools/guard_test.py [server exe]
 
@@ -89,8 +89,8 @@ def prop(pid=0, path=b'/model/a.pmd'):
     return struct.pack('<I3d4fQQBB', pid, 1, 2, 3, 1, 0, 0, 0, 0, 0, 0, len(path)) + path
 
 
-def server(port, *args, roles='', bans='', synced=''):
-    tmp = tempfile.mkdtemp(prefix='ot_guard_')
+def server(port, *args, roles='', bans='', synced='', allowed='', tmp=None):
+    tmp = tmp or tempfile.mkdtemp(prefix='ot_guard_')
     if roles:
         with open(os.path.join(tmp, '_roles.txt'), 'w') as f:
             f.write(roles)
@@ -100,8 +100,11 @@ def server(port, *args, roles='', bans='', synced=''):
     if bans:
         with open(os.path.join(tmp, '_bans.txt'), 'w') as f:
             f.write(bans)
+    if allowed:
+        with open(os.path.join(tmp, '_allowlist.txt'), 'w') as f:
+            f.write(allowed)
     cmd = os.path.join(tmp, 'cmd.txt')
-    with open(os.path.join(tmp, 'server.log'), 'w') as out:
+    with open(os.path.join(tmp, 'server.log'), 'a') as out:
         p = subprocess.Popen([EXE, '--port', str(port), '--http', 'off', '--plugins', 'off', '--layouts', tmp, '--cmd', cmd, *args],
                              stdout=out, stderr=out)
     started.append((p, tmp))
@@ -334,7 +337,90 @@ def test_synced_roles():
         srv.kill()
 
 
-threads = [threading.Thread(target=t) for t in (test_auth, test_limits, test_props, test_bans, test_synced_roles)]
+def test_allowlist():
+    friend, late, stranger = Key(), Key(), Key()
+    srv, cmd = server(43106, '--allowlist', 'on', allowed=f'# mine\n{friend.id.upper()} Friend\nnot a key\n')
+    path = os.path.join(os.path.dirname(cmd), '_allowlist.txt')
+
+    def told(name, key):
+        p = Peer(43106, name, key)
+        p.pump(0) if p.join(0.8) else None
+        return p, (p.refusal() or b'')[2:].decode()
+
+    try:
+        a, _ = told('friend', friend)
+        check(a.has(PROP_LIST), 'allowlist: a listed key gets in')
+        s, text = told('stranger', stranger)
+        check(not s.has(PROP_LIST) and stranger.id in text, 'allowlist: others are refused and told their key')
+        check(not Peer(43106, 'nokey').join(0.5), 'allowlist: no key, no entry')
+        a.send(KEEPALIVE)
+        command(cmd, f'allow {late.id} Late Larry')
+        b, _ = told('late', late)
+        check(b.has(PROP_LIST), 'allow <key> lets someone in')
+        with open(path) as f:
+            text = f.read()
+        check(f'{friend.id} Friend\n' in text and f'{late.id} Late Larry\n' in text, 'allowlist: the file keeps keys and names')
+        a.send(KEEPALIVE)
+        b.send(KEEPALIVE)
+        command(cmd, f'disallow {b.id}')
+        b.pump(0.3)
+        a.pump(0.1)
+        check(b.has(PLAYER_REMOVE, b.id) and not a.has(PLAYER_REMOVE, a.id), 'disallow removes them, the others stay')
+        with open(path, 'w') as f:  # by hand, while the server runs
+            f.write(f'{stranger.id} Stranger\n')
+        end = time.monotonic() + 8
+        while time.monotonic() < end and not a.has(PLAYER_REMOVE, a.id):
+            a.send(KEEPALIVE)
+            a.pump(0.3)
+        check(a.has(PLAYER_REMOVE, a.id), 'a changed file counts without a restart')
+        s, _ = told('stranger', stranger)
+        check(s.has(PROP_LIST), 'and lets the new ones in')
+    finally:
+        srv.kill()
+    bad = subprocess.run([EXE, '--port', '43107', '--allowlist', 'on', '--auth', 'optional'], capture_output=True, timeout=5)
+    check(bad.returncode == 2, '--allowlist on with --auth optional does not start')
+
+
+def test_mutes():
+    timed, forever, free = Key(), Key(), Key()
+    srv, cmd = server(43108)
+    tmp = os.path.dirname(cmd)
+
+    def muted(name, key):
+        """True if the server says they are muted when they talk."""
+        p = Peer(43108, name, key)
+        check(p.join(), f'mutes: {name} joins')
+        p.send(CHAT_SEND, struct.pack('<IB', 1, 5) + b'hello')
+        p.pump(0.4)
+        return any(t == 0x61 and b'You are muted' in b for t, _, b in p.got), p
+
+    try:
+        peers = [Peer(43108, n, k) for n, k in (('timed', timed), ('forever', forever))]
+        check(all(p.join() for p in peers), 'mutes: two players join')
+        with open(cmd + '.new', 'w') as f:
+            f.write(f'mute {peers[0].id} 30\nmute {peers[1].id} 0\n')
+        os.replace(cmd + '.new', cmd)
+        time.sleep(0.9)
+        srv.kill()
+        srv.wait()
+        with open(os.path.join(tmp, '_mutes.txt'), 'a') as f:
+            f.write(f'{free.id}\t-\t{int(time.time()) - 5}\tfree\n')
+        srv, _ = server(43108, tmp=tmp)
+        check(muted('timed', timed)[0], 'a timed mute holds after a restart')
+        was, p = muted('forever', forever)
+        check(was, 'so does one without an end')
+        check(not muted('free', free)[0], 'a mute that ended while the server was off is gone')
+        p.send(LEAVE)
+        command(cmd, f'unmute {forever.id}')
+        check(not muted('forever', forever)[0], 'unmute <key> works while they are offline')
+        with open(os.path.join(tmp, '_mutes.txt')) as f:
+            keys = [x.split('\t')[0] for x in f if not x.startswith('#')]
+        check(keys == [timed.id], 'only the running mute is left in the file')
+    finally:
+        srv.kill()
+
+
+threads = [threading.Thread(target=t) for t in (test_auth, test_limits, test_props, test_bans, test_synced_roles, test_allowlist, test_mutes)]
 crashed = []
 threading.excepthook = lambda e: (crashed.append(e), sys.__excepthook__(e.exc_type, e.exc_value, e.exc_traceback))
 for t in threads:

@@ -158,6 +158,11 @@ bool on_waiting_packet(const sockaddr_in &from, uint8_t *packet, int len) {
         refuse_text(from, otp::RF_BANNED, ban_text(*ban));
         return true;
     }
+    if (!allowlist_ok(key)) {
+        log_line("refused %s '%s': key %s isn't on the allowlist", addr_str(from), ready.slot.name.c_str(), key.c_str());
+        refuse_text(from, otp::RF_KICKED, allowlist_refusal(key));
+        return true;
+    }
     for (auto &session : g_removed_sessions)
         if (session.kind == otp::RM_KICKED && session.key_id == key && now_ms() < session.until_ms) {
             log_line("refused %s '%s': key %s was just kicked", addr_str(from), ready.slot.name.c_str(), key.c_str());

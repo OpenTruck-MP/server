@@ -273,6 +273,14 @@ const ban_entry *admin_ban(uint16_t id, std::string ip, std::string name, const 
 bool admin_unban(uint32_t id);
 int admin_update(const std::string &target, const std::string &build, std::string *err);
 
+// ---- admin/allowlist.cpp: only listed player keys get in (docs/04 "Allowlist") ----
+extern bool g_allowlist_on;                             // --allowlist on
+void allowlist_load();
+void allowlist_tick();                                  // reads <layouts>\_allowlist.txt again when it changed
+bool allowlist_ok(const std::string &key);              // true for everyone while the list is off
+std::string allowlist_refusal(const std::string &key);  // what a player who isn't on it is told
+bool allowlist_cmd(const char *line);                   // allow [<id or key> [name]] | disallow <id or key>; false = not ours
+
 // ---- admin/roles.cpp: player keys and roles (docs/04 "Player keys and roles") ----
 void roles_load();
 void roles_tick();  // reads <layouts>\_roles_synced.txt again when it changed
@@ -295,11 +303,12 @@ void chat_system(const player_slot &to, const std::string &text);  // a CK_SYSTE
 void chat_server(const std::string &text);                          // a CK_SERVER line to everyone (host announcement)
 void chat_tick();                                                   // 100 ms tick: second copies of recent lines
 void chat_player_left(const player_slot &gone);
-bool chat_cmd(const char *line);  // server_cmd.txt: say <text> | mute <id> [minutes] | unmute <id> | mutes; false = not ours
+bool chat_cmd(const char *line);  // server_cmd.txt: say <text> | mute <id> [minutes] | unmute <id, key or ip> | mutes; false = not ours
 struct mute_info {
     std::string name, who;  // who: the key id, or the IP when the player had no key
-    uint64_t left_ms;       // 0 = until unmute / restart
+    uint64_t left_ms;       // 0 = until unmute
 };
+void mutes_load();
 std::vector<mute_info> chat_mutes();
 bool chat_muted(const player_slot &player);
 

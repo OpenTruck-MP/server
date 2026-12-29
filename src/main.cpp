@@ -118,7 +118,8 @@ static void server_cmd(const char *line) {
         plugins_cmd(line);
         return;
     }
-    if (chat_cmd(line)) return;  // say <text> | mute <id> [minutes] | unmute <id> | mutes
+    if (chat_cmd(line)) return;  // say <text> | mute <id> [minutes] | unmute <id, key or ip> | mutes
+    if (allowlist_cmd(line)) return;  // allow [<id or key> [name]] | disallow <id or key>
     if (weather_cmd(line)) return;  // weather [rain|clear [minutes]] | weather chance <0..1>
     if (!strncmp(line, "role", 4) && (line[4] == 0 || line[4] == ' ' || (line[4] == 's' && (line[5] == 0 || line[5] == ' ')))) {
         role_cmd(line);
@@ -237,8 +238,8 @@ static void server_cmd(const char *line) {
         }
         log_line("time runs at rate %.2f (a day takes %.1f real hours); --rate keeps it across restarts", rate, 24.0 / rate);
     } else {
-        log_line("cmd: unknown '%s' (job post|remove|list, time HH:MM, rate [n], kick, ban, unban, bans, players, plugin list|reload|unload, update [all|<id|name>] "
-                 "[build], say <text>, mute <id> [min], unmute <id>, mutes, weather, roles, role, hz)",
+        log_line("cmd: unknown '%s' (job post|remove|list, time HH:MM, rate [n], kick, ban, unban, bans, allow [<id|key> [name]], disallow <id|key>, players, plugin list|reload|unload, update [all|<id|name>] "
+                 "[build], say <text>, mute <id> [min], unmute <id|key|ip>, mutes, weather, roles, role, hz)",
                  line);
     }
 }
@@ -491,6 +492,14 @@ int main(int argc, char **argv) {
             }
             g_auth_required = !strcmp(mode, "required");
         }
+        else if (!strcmp(argv[i], "--allowlist") && i + 1 < argc) {
+            const char *mode = argv[++i];
+            if (strcmp(mode, "on") && strcmp(mode, "off")) {
+                printf("bad --allowlist (on|off)\n");
+                return 2;
+            }
+            g_allowlist_on = !strcmp(mode, "on");
+        }
         else if (!strcmp(argv[i], "--max-per-ip") && i + 1 < argc) g_max_per_ip = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--prop-roles") && i + 1 < argc) g_prop_roles = argv[++i];
         else if (!strcmp(argv[i], "--handover") && i + 1 < argc) {
@@ -532,8 +541,9 @@ int main(int argc, char **argv) {
                    "             player's own unsynced traffic, plus the phase-1 owner relay, docs/09) or auto (local while no\n"
                    "             other player is within 1500 m, off until they are all over 2000 m away; no relay) or shared\n"
                    "             (local, and every player sends its own cars; convoy's spawn rule between players, docs/09)\n"
-                   "                        [--auth required|optional] [--max-per-ip 8] [--prop-roles owner,admin]\n"
+                   "                        [--auth required|optional] [--allowlist on|off] [--max-per-ip 8] [--prop-roles owner,admin]\n"
                    "  --auth: required (default): players without a player key are refused; optional lets them in\n"
+                   "  --allowlist: on = only the player keys in _allowlist.txt get in (add them with `allow <key> [name]`)\n"
                    "  --max-per-ip: how many players may join from one address (0 = no limit)\n"
                    "  --prop-roles: roles that may change props and layouts, with commas between; all = every player\n"
                    "  --handover: under --traffic shared, a car moves to the player next to it when its owner drives\n"
@@ -553,6 +563,10 @@ int main(int argc, char **argv) {
     }
     if (!(g_world_time_rate > 0 && g_world_time_rate <= MAX_TIME_RATE)) {
         printf("bad --rate (above 0, up to %.0f)\n", MAX_TIME_RATE);
+        return 2;
+    }
+    if (g_allowlist_on && !g_auth_required) {
+        printf("--allowlist on needs --auth required\n");
         return 2;
     }
     g_world_time_base_ms = now_ms();
@@ -620,6 +634,8 @@ int main(int argc, char **argv) {
     companies_load(companies_file);
     bans_load();
     roles_load();
+    allowlist_load();
+    mutes_load();
     g_start_ms = now_ms();
     token_load(admin_token);
     if (!http_start(http_spec)) return 1;
@@ -693,6 +709,7 @@ int main(int argc, char **argv) {
             waiting_tick();
             bans_tick();
             roles_tick();
+            allowlist_tick();
             traffic_pick_owner();
             traffic_auto_tick();
             traffic_handover_tick(traffic_shared_on());

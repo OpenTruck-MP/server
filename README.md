@@ -55,7 +55,7 @@ It's plain HTTP, so keep it inside your network.
 ## Security
 
 - Game traffic isn't encrypted.
-- There's no server password.
+- There's no server password. `--allowlist on` only lets in the players you add.
 - Players are recognised by a key their client makes, and they can't join without one. Roles and bans use it, but someone who deletes their key gets a new one.
 
 ## Plugins

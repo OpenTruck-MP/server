@@ -309,10 +309,13 @@ const CMDS=[
 ['Players','ban','Ban by IP, name or key (works for offline players)',[['what','Match','select:ip|name|key'],['value','Value','text'],['time','30m, 12h, 7d, 2w or perm','text',1],['reason','Reason','rest',1]],1],
 ['Players','unban','Lift a ban by its number (see bans)',[['n','Ban #','num']]],
 ['Players','bans','List all bans in the log',[]],
+['Players','allow','List the allowlist in the log',[]],
+['Players','allow','Add a player to the allowlist (used with --allowlist on)',[['who','Player id or key','player'],['name','Name (optional)','rest',1]]],
+['Players','disallow','Take a player off the allowlist (kicks them if the list is on)',[['who','Player id or key','player']],1],
 ['Players','update','Push the published client build (or a given build) to everyone or one player',[['who','all / player id / name','text',1,'all'],['build','Build id (optional)','text',1]],1],
 ['Chat','say','Announce a server message to everyone',[['text','Message','rest']]],
 ['Chat','mute','Mute a player in chat',[['id','Player','player'],['min','Minutes (0 = until unmuted)','num',1]]],
-['Chat','unmute','Let a muted player chat again',[['id','Player','player']]],
+['Chat','unmute','Let a muted player chat again',[['id','Player id, key or IP','player']]],
 ['Chat','mutes','List mutes in the log',[]],
 ['Roles','roles','List roles and the players that have them',[]],
 ['Roles','role define','Create or change a role and its colours',[['name','Role name','text'],['rgb','Role colour','color'],['name_rgb','Name colour (optional)','text',1]]],
@@ -359,8 +362,8 @@ function renderMod(){const bl=$('bl');bl.replaceChildren();if(!S.bans.length)emp
  for(const b of S.bans)bl.append(el('tr',null,tdn(b.id),tdn((b.ip||'—')+(b.ip_until?' (until '+when(b.ip_until*1000)+')':'')),td(b.name||(b.who?b.who+' (not matched)':'—')),td(el('span',{class:'mono'},b.key||'—')),td(b.reason||''),tdn(when(b.when*1000)),tdn(b.until?when(b.until*1000):'never'),
   td(btn('Unban',()=>act('/api/unban',{ban:b.id},'Unban')))));
  const ml=$('ml');ml.replaceChildren();if(!S.mutes.length)empty(ml,4,'Nobody is muted');
- for(const m of S.mutes){const on=S.players.find(p=>p.name===m.name&&p.muted);
-  ml.append(el('tr',null,td(m.name),td(el('span',{class:'mono'},m.who)),tdn(m.left_s?dur(m.left_s):'until unmuted'),td(on?btn('Unmute',()=>run('unmute '+on.id)):el('span',{class:'mut'},'offline'))))}
+ for(const m of S.mutes)
+  ml.append(el('tr',null,td(m.name),td(el('span',{class:'mono'},m.who)),tdn(m.left_s?dur(m.left_s):'until unmuted'),td(btn('Unmute',()=>run('unmute '+m.who)))));
  const rl=$('rl');rl.replaceChildren();if(!S.roles.roles.length)empty(rl,5,'No roles (Commands → role define)');
  for(const r of S.roles.roles){const n=S.roles.members.filter(m=>m.role.toLowerCase()===r.name.toLowerCase()).length;
   rl.append(el('tr',null,td(el('span',{style:'color:'+r.rgb+';font-weight:600'},r.name)),td(el('span',{class:'sw',style:'background:'+r.rgb}),r.rgb),
