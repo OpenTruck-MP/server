@@ -183,6 +183,9 @@ void zones_tick();              // from plugins_tick
 void build_store_api(lua_State *L, api_doc *doc);  // the opentruck table is on top of the stack
 void store_api_types(api_doc *doc);
 void build_db_api(lua_State *L, api_doc *doc);  // api_db.cpp: ot.db
+int money_add(lua_State *L);     // api_money.cpp: (player or key, amount), also p:addMoney / p:setMoney
+int money_assign(lua_State *L);
+void build_money_api(lua_State *L, api_doc *doc);
 void store_export(const std::string &id);       // store_files.cpp: `plugin export` / `plugin import`
 void store_import(const std::string &id, const std::function<void()> &stop, const std::function<void()> &start);
 void store_release(plugin &p);  // unloading: saves and closes its file

@@ -119,6 +119,7 @@ static void server_cmd(const char *line) {
         return;
     }
     if (chat_cmd(line)) return;  // say <text> | mute <id> [minutes] | unmute <id, key or ip> | mutes
+    if (money_cmd(line)) return;  // money [<id or key>] | money add|set <id or key> <amount>
     if (allowlist_cmd(line)) return;  // allow [<id or key> [name]] | disallow <id or key>
     if (weather_cmd(line)) return;  // weather [rain|clear [minutes]] | weather chance <0..1>
     if (!strncmp(line, "role", 4) && (line[4] == 0 || line[4] == ' ' || (line[4] == 's' && (line[5] == 0 || line[5] == ' ')))) {
@@ -716,6 +717,7 @@ int main(int argc, char **argv) {
             expire_removed_sessions();
             chat_tick();
             plugins_tick();
+            money_tick();
             props_tick();
             raycast_tick();
         }
@@ -782,6 +784,7 @@ int main(int argc, char **argv) {
             remove_player(player, otp::RM_SHUTDOWN);
         }
     plugins_stop();
+    money_stop();
     for (auto &conn : g_http_conns) closesocket(conn.sock);
     if (g_http_listener != INVALID_SOCKET) closesocket(g_http_listener);
     closesocket(g_udp_socket);

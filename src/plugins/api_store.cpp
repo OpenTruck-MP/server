@@ -11,16 +11,6 @@ namespace plugin_host {
 namespace {
 constexpr int PAGE_SIZE = 4096, MAX_PAGES = (64 << 20) / PAGE_SIZE;  // 64 MB per plugin
 std::map<plugin *, store_db> g_stores;
-
-std::string utf8_path(const std::string &path) {  // SQLite wants UTF-8, our Windows paths are in the ANSI code page
-#ifdef _WIN32
-    wchar_t wide[1024];
-    char out[3072];
-    if (MultiByteToWideChar(CP_ACP, 0, path.c_str(), -1, wide, 1024) && WideCharToMultiByte(CP_UTF8, 0, wide, -1, out, sizeof out, NULL, NULL))
-        return out;
-#endif
-    return path;
-}
 }  // namespace
 
 std::string store_path(const std::string &id, const char *extension) { return g_layout_dir + OT_SLASH "plugin_data" OT_SLASH + id + extension; }
@@ -38,7 +28,7 @@ bool store_open_file(store_db &store, const std::string &path, std::string *err)
                         "PRAGMA max_page_count = " + std::to_string(MAX_PAGES) + "; CREATE TABLE IF NOT EXISTS kv(scope TEXT NOT NULL, "
                         "key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(scope, key)) WITHOUT ROWID;";
     auto prepare = [&](const char *sql, sqlite3_stmt **stmt) { return sqlite3_prepare_v3(store.db, sql, -1, SQLITE_PREPARE_PERSISTENT, stmt, nullptr) == SQLITE_OK; };
-    if (sqlite3_open_v2(utf8_path(path).c_str(), &store.db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr) == SQLITE_OK) {
+    if (sqlite3_open_v2(plat_utf8_path(path).c_str(), &store.db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr) == SQLITE_OK) {
         sqlite3_busy_timeout(store.db, 20);  // someone has it open in a database browser
         if (sqlite3_exec(store.db, setup.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK &&
             prepare("SELECT value FROM kv WHERE scope = ?1 AND key = ?2", &store.get) &&

@@ -61,6 +61,7 @@ struct lua_player {
             if (g_left_keys[i].id == id && g_left_keys[i].nonce == nonce) return g_left_keys[i].key;
         return "";
     }
+    double get_money() const { return money_get(get_key()); }
     std::string get_role() const {
         player_slot *slot = live();
         return slot ? role_of(*slot) : "";
@@ -486,6 +487,11 @@ void build_api(plugin &p, api_doc *doc) {
         .method("setMapHidden", &lua_player::set_map_hidden, "hidden: boolean", "boolean",
                 "Hides their dot from every other player's world map and minimap (they still see their own truck). Undone "
                 "when your plugin unloads. false if they are gone.")
+        .prop("money", &lua_player::get_money, "number",
+              "Their balance on this server, shared by all plugins. Not the money in their game. 0 for a player without a key.")
+        .method("addMoney", money_add, "amount: number", "(boolean, string?)",
+                "Adds a whole number to their balance; a negative one takes. false and why when they don't have enough: nothing changes then.")
+        .method("setMoney", money_assign, "amount: number", "(boolean, string?)", "Sets their balance, a whole number from 0.")
         .method("kick", &lua_player::kick, "reason: string?", "boolean",
                 "Kick with an optional reason shown to them (60 s rejoin block). false if gone.")
         .method("ban", &lua_player::ban, "reason: string?, hours: number?", "boolean",
@@ -514,6 +520,7 @@ void build_api(plugin &p, api_doc *doc) {
     build_zones_api(L, doc);
     build_store_api(L, doc);
     build_db_api(L, doc);
+    build_money_api(L, doc);
     lua_pushinteger(L, API_VERSION);
     lua_setfield(L, -2, "api");
     lua_newtable(L);

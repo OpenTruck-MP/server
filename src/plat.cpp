@@ -5,6 +5,7 @@
 #include "plat.h"
 
 #include <string.h>
+#include <string>
 
 #ifdef _WIN32
 #include <psapi.h>
@@ -148,3 +149,13 @@ void plat_on_quit(void (*handler)()) {
     signal(SIGPIPE, SIG_IGN);  // a closed admin-page socket must not kill the server
 }
 #endif
+
+std::string plat_utf8_path(const std::string &path) {  // SQLite wants UTF-8, our Windows paths are in the ANSI code page
+#ifdef _WIN32
+    wchar_t wide[1024];
+    char out[3072];
+    if (MultiByteToWideChar(CP_ACP, 0, path.c_str(), -1, wide, 1024) && WideCharToMultiByte(CP_UTF8, 0, wide, -1, out, sizeof out, NULL, NULL))
+        return out;
+#endif
+    return path;
+}

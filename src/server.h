@@ -281,6 +281,17 @@ bool allowlist_ok(const std::string &key);              // true for everyone whi
 std::string allowlist_refusal(const std::string &key);  // what a player who isn't on it is told
 bool allowlist_cmd(const char *line);                   // allow [<id or key> [name]] | disallow <id or key>; false = not ours
 
+// ---- money.cpp: a balance per player key (docs/18 "Money") ----
+constexpr double MONEY_MAX = 1e15;                          // whole numbers this size are exact in a double
+bool money_amount_ok(double amount);                        // a whole number within +-MONEY_MAX
+double money_get(const std::string &key);                   // 0 for a key it doesn't know
+// null = done, else why not. name: for the host's list, "" = whoever is on with that key, or as it was.
+const char *money_set(const std::string &key, double balance, std::string name = "");
+void money_tick();                                          // saves what changed
+void money_stop();
+bool money_cmd(const char *line);                           // money ...; false = not ours
+std::string plat_utf8_path(const std::string &path);        // plat.cpp: a path as SQLite wants it
+
 // ---- admin/roles.cpp: player keys and roles (docs/04 "Player keys and roles") ----
 void roles_load();
 void roles_tick();  // reads <layouts>\_roles_synced.txt again when it changed
