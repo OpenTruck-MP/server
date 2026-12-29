@@ -1,0 +1,4 @@
+id = "cpu_hog"
+name = "test cpu_hog"
+version = "0"
+api = 1

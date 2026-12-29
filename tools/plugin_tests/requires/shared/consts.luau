@@ -1,0 +1,1 @@
+return { ANSWER = 42 }

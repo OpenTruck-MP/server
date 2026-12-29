@@ -1,0 +1,368 @@
+// What the server's files share (Split-Plan.md): player slots, the socket and send helpers (`static inline` so every file
+// inlines them as server.cpp did), and the globals/functions used by more than one file. Single thread.
+#pragma once
+#include "plat.h"
+#include <stdint.h>
+#include <string.h>
+#include <string>
+#include <vector>
+#include <map>
+#include <functional>
+
+#include "otp.h"
+#include "games.h"
+
+extern SOCKET g_udp_socket;
+extern uint32_t g_send_seq;
+void log_line(const char *fmt, ...);
+
+struct accessory_cache {  // last ACCESSORIES set per kind, replayed to players who join later
+    uint32_t hash = 0;
+    std::vector<std::vector<uint8_t>> parts;
+};
+struct player_slot {
+    bool used = false;
+    uint16_t id = 0;
+    sockaddr_in addr{};
+    uint32_t nonce = 0;
+    std::string name;
+    uint64_t last_receive_ms = 0, last_keepalive_ms = 0;
+    uint64_t states_received = 0, packets_relayed = 0;
+    accessory_cache accessories[2];
+    uint64_t joined_ms = 0, last_state_ms = 0;  // for the admin page
+    bool have_state = false;
+    uint8_t traffic_mode = otp::TM_OFF;  // --traffic auto: the traffic setting last sent to this player
+    bool traffic_shared = false;         // sent TC_SHARED: gets every player's traffic under --traffic shared
+    uint8_t traffic_caps = 0;            // the otp::TC_* it sent (TC_HANDOVER: takes and gives away cars, traffic_handover.cpp)
+    uint8_t state_flags = 0;
+    double pos[3] = {};
+    float speed = 0;
+    float q[4] = {1, 0, 0, 0}, vel[3] = {};  // last STATE: orientation (w, x, y, z), world m/s
+    bool trailer = false;                    // a coupled trailer in the last STATE (SF_TRAILER)
+    double trailer_pos[3] = {};
+    float trailer_q[4] = {1, 0, 0, 0};
+    bool have_drive = false;                 // SF_DRIVE in the last STATE (pedals, gear, size estimates; docs/18 "Contact")
+    otp::state_drive drive{};
+    float rpm = 0;
+    // player key (docs/04 "Player keys and roles")
+    uint8_t challenge[otp::AUTH_CHALLENGE_SIZE] = {};
+    bool have_challenge = false;
+    int challenges_sent = 0;
+    uint64_t last_challenge_ms = 0;
+    std::string key_id;  // 16 hex digits once AUTH_PROOF checked out; empty = no key (only under --auth optional)
+    uint64_t last_prop_refusal_ms = 0;  // the "only staff" line goes out every few seconds at most
+};
+
+static inline uint64_t now_ms() { return GetTickCount64(); }
+static inline bool same_addr(const sockaddr_in &a, const sockaddr_in &b) {
+    return a.sin_addr.s_addr == b.sin_addr.s_addr && a.sin_port == b.sin_port;
+}
+
+extern uint64_t g_net_out_packets, g_net_out_bytes, g_net_in_packets, g_net_in_bytes;  // admin/activity.cpp
+static inline void send_raw(const sockaddr_in &to, const uint8_t *packet, int len) {
+    g_net_out_packets++;
+    g_net_out_bytes += (uint64_t)len;
+    sendto(g_udp_socket, (const char *)packet, len, 0, (const sockaddr *)&to, sizeof to);
+}
+// A server-originated message about `about` (0 = none) with an optional body.
+static inline void send_msg(const sockaddr_in &to, uint8_t type, uint16_t about, const void *body = nullptr, int body_len = 0) {
+    uint8_t packet[otp::MAX_PACKET];
+    int len = otp::write_header(packet, type, ++g_send_seq, about);
+    if (body_len) memcpy(packet + len, body, body_len);
+    send_raw(to, packet, len + body_len);
+}
+
+// ---- server.cpp ----
+extern std::vector<player_slot> g_players;
+extern bool g_verbose;
+extern const char *g_server_name;
+extern games::id_t g_game;  // --game: which game this server is for; other clients are refused (RF_GAME)
+extern uint16_t g_next_player_id;
+void send_world_time(const sockaddr_in &to);
+const char *addr_str(const sockaddr_in &addr);  // "ip:port", a ring of 4 results
+void remove_player(player_slot &player, uint8_t reason);
+void on_packet(const sockaddr_in &from, uint8_t *packet, int len);
+void relay(player_slot &sender, uint8_t *packet, int len);  // to everyone else, header.player = the sender
+bool world_time_get(double *day_secs, float *rate);  // false until someone set or reported the time of day
+const char *server_rev();                            // OT_GIT_REV
+void server_cmd_run(const char *line);               // a server_cmd.txt line from the admin page's console
+
+// ---- weather.cpp: server-rolled weather (docs/08) ----
+extern float g_rain_chance;  // --rain-chance
+float random_unit();         // xorshift32, 0..1
+void send_weather(const sockaddr_in &to);
+void weather_set(bool rain, float minutes, const char *why);  // minutes <= 0: the native random length; sent to everyone
+bool weather_rain();
+float weather_native_minutes(bool rain);  // the native random length of a roll
+double weather_seconds_left();  // until the next roll
+bool weather_tick();            // rolls when due (plugins may change the roll); true = rolled
+bool weather_cmd(const char *line);  // server_cmd.txt: weather [rain|clear [minutes]] | weather chance <0..1>; false = not ours
+
+// ---- ghost.cpp: who is a ghost, when a plugin owns that (docs/18 "World"; default: clients ghost paused players) ----
+extern std::string g_ghost_plugin;  // "" = clients decide (rvghost auto)
+void send_ghost(const sockaddr_in &to);
+void send_ghost_maybe(const sockaddr_in &to);  // on join + every 5 s, once a plugin has ever owned the policy
+bool ghost_claim(const std::string &plugin);   // false: another plugin has it
+void ghost_release(const std::string &plugin);
+bool ghost_get(uint16_t id);
+bool ghost_set(const player_slot &player, bool ghost, const char *why);  // false unless a plugin owns the policy
+void ghost_player_left(const player_slot &player);
+
+// ---- mapstyle.cpp: players' dots on the world map / minimap, set by plugins (docs/18 "Map dots"; default blue, shown) ----
+void send_map_style_maybe(const sockaddr_in &to);  // on join + every 5 s, once a plugin has ever set a style
+bool map_style_get(uint16_t id, bool *hidden, bool *has_color, uint32_t *rgb);  // false = default
+bool map_style_set_hidden(const player_slot &player, bool hidden, const std::string &plugin);  // false: list full
+bool map_style_set_color(const player_slot &player, bool has_color, uint32_t rgb, const std::string &plugin);
+void map_style_release(const std::string &plugin);  // plugin unloaded: its styles go
+void map_style_player_left(const player_slot &player);
+
+// ---- raycast.cpp: ground rays cast by the nearest player's game, for plugins (docs/18 "Raycast") ----
+struct ray_result {
+    bool ok = false;  // false: err says why (nobody answered, they left)
+    bool hit = false;
+    double y = 0;
+    float normal[3] = {0, 1, 0};
+    uint16_t by = 0;  // the player whose game cast it
+    std::string err;
+};
+// Request id, or 0 and *err (nobody within range). done runs later from the server loop. top NAN / len 0 = defaults.
+uint32_t raycast_request(double x, double z, double top, float len, std::function<void(const ray_result &)> done,
+                         std::string *err);
+void on_raycast_hit(player_slot &sender, const uint8_t *body, int body_len);
+void on_ray_ask(player_slot &sender, const uint8_t *body, int body_len);  // a client's own ray (RAY_ASK -> RAY_ANSWER)
+void raycast_tick();  // 100 ms: resend, time out
+
+// ---- traffic.cpp: AI traffic (docs/09) ----
+extern uint16_t g_traffic_owner;
+extern std::map<uint64_t, std::vector<uint8_t>> g_traffic_creates;  // key: player << 32 | car
+extern uint64_t g_traffic_states_relayed;
+extern uint8_t g_traffic_mode;  // --traffic
+extern uint8_t g_remote_mode;   // --remote
+extern uint16_t g_state_hz;     // --hz / `hz <n>`: clients' STATE send rate
+extern bool g_traffic_auto;
+extern bool g_traffic_shared;   // --traffic shared: every player sends its own cars (docs/09 phase 3)
+void send_traffic_owner(const player_slot &player);
+void send_traffic_roster(const player_slot &player);
+void traffic_auto_tick();
+extern std::string g_traffic_plugin;  // plugin id that owns the per-player traffic policy, "" = native
+bool traffic_claim(const std::string &plugin);  // false: another plugin has it
+void traffic_release(const std::string &plugin);
+bool traffic_set_player(player_slot &player, uint8_t mode, const char *why);  // false unless a plugin claimed the policy
+void traffic_pick_owner();
+void on_traffic(player_slot &sender, uint8_t type, uint8_t *packet, int len);
+void on_traffic_caps(player_slot &sender, const uint8_t *body, int body_len);  // c->s TRAFFIC_OWNER
+void traffic_player_left(uint16_t id);
+bool traffic_shared_on();       // --traffic shared in effect (not paused by a plugin's policy)
+// ---- traffic_handover.cpp: a car moves to the player next to it when its owner drives away (docs/09 "Handover") ----
+extern bool g_traffic_handover;  // --handover on|off
+void traffic_handover_saw(uint16_t player, const uint8_t *body, int body_len);  // a relayed TRAFFIC_STATE body
+void traffic_handover_forget(uint16_t player, const uint32_t *cars, int count, bool all);
+void traffic_handover_tick(bool shared);  // every server tick (it runs once a second)
+void on_traffic_handover(player_slot &sender, const uint8_t *body, int body_len);
+void traffic_handover_stats();
+
+// ---- props.cpp: world props + layouts (docs/07) ----
+extern bool g_props_dirty;  // autosave pending (docs/07 "Layouts")
+extern uint64_t g_props_changed_ms;
+extern std::string g_prop_roles;  // --prop-roles: who may change players' props and layouts ("owner,admin"), "all" = everyone
+extern std::string g_layout_dir;  // --layouts <dir>, default "layouts" next to the exe
+void send_props(const sockaddr_in &to);
+void on_prop_set(player_slot &sender, const uint8_t *body, int body_len);
+void on_prop_remove(player_slot &sender, const uint8_t *body, int body_len);
+void on_prop_layout(player_slot &sender, const uint8_t *body, int body_len);
+void props_player_left(uint16_t id);
+std::string layout_path(const std::string &name);
+bool layout_write(const std::string &file, size_t *count, const std::string *only_layout = nullptr);  // only_layout "" = autosave set
+int layout_read(const std::string &file);
+struct prop_spec {  // a prop as plugins make it (ot.props): model path, world pose, look, light, optional attachment
+    std::string path;
+    double pos[3] = {};
+    float q[4] = {1, 0, 0, 0};
+    uint64_t look = 0, variant = 0;
+    uint8_t light = 0;  // otp::prop_light
+    bool solid = false;  // otp::PF_SOLID: players collide with it
+    bool attached = false;
+    otp::prop_attach attach = {};
+    bool save = false;   // in layouts / the autosave, kept when the plugin unloads
+    std::string layout;  // with save: "" = the autosave, else the plugin's own <layouts>\<layout>.props (must be loaded)
+};
+uint32_t prop_spawn(const prop_spec &spec, const std::string &plugin, std::string *err);  // id, 0 = refused (*err)
+bool prop_update(uint32_t id, const prop_spec &spec, const std::string &plugin, std::string *err);  // sent at the next tick
+bool prop_get(uint32_t id, prop_spec *spec, std::string *plugin, uint16_t *owner);
+std::vector<uint32_t> prop_ids();
+bool prop_remove_by(uint32_t id, const std::string &plugin);  // only that plugin's props
+void props_remove_owned(const std::string &plugin);
+void props_tick();  // 100 ms tick: plugin props that changed go out
+bool props_layout_live(const std::string &name);
+int props_layout_load(const std::string &name, const std::string &plugin, std::string *err);  // count, -1 = *err
+int props_layout_unload(const std::string &name, const std::string &plugin);                  // props taken out
+void props_layouts_flush(bool now);  // plugin layouts due for a rewrite (now: all, at shutdown)
+
+// ---- jobs.cpp: server jobs (docs/11) ----
+extern std::vector<otp::job_body> g_jobs;
+extern uint32_t g_next_job_id;
+void send_job(const sockaddr_in &to, const otp::job_body &job);
+void send_jobs(const sockaddr_in &to);
+void job_desc(const otp::job_body &job, char *out, size_t out_size);
+void jobs_save();
+void jobs_load();
+uint32_t job_post(otp::job_body job, const std::string &owner, std::string *err);  // id (0 = refused, *err says why)
+size_t job_remove(uint32_t id);                       // 0 = all; how many went
+void jobs_remove_owned(const std::string &owner);     // a plugin unloaded: its jobs go
+const std::string &job_owner(uint32_t id);            // plugin id, "" = admin job (saved)
+
+// ---- companies.cpp: company table (docs/11 "Company table") ----
+struct company_point {  // a job point: one company in one city
+    std::string company, city, dlc, city_name;  // game tokens; dlc "" = base game (incl. free map DLCs)
+    double x = 0, y = 0, z = 0;                 // game metres, y = height
+};
+struct company_cargo {
+    std::vector<std::string> sends, accepts;  // base cargo tokens
+};
+extern std::vector<company_point> g_company_points;
+extern std::map<std::string, company_cargo> g_company_cargo;  // by company token
+void companies_load(const std::string &path);
+// the `count` points nearest to (x, z), closest first, with their straight-line distance (metres)
+std::vector<std::pair<double, const company_point *>> companies_nearest(double x, double z, size_t count, bool base_only);
+
+// ---- validate.cpp: what reaches other players' games (docs/04 "Input validation") ----
+void on_accessories(player_slot &sender, uint8_t *packet, int len);  // check, rate limit, cache and relay (or strike)
+bool traffic_create_ok(player_slot &sender, const uint8_t *body, int body_len);  // false = refused (a strike; may kick)
+void validate_player_left(uint16_t id);
+bool packet_allowed(const player_slot &sender, uint8_t type);  // per-player rate limits by message type; false = drop
+bool stranger_allowed(const sockaddr_in &from);                // JOIN / INFO_REQ, per IP
+
+// ---- admin/bans.cpp: kick / ban (docs/04 "Admin") ----
+struct ban_entry {
+    uint32_t id;
+    std::string ip, name, reason;  // ip or name may be empty (not matched)
+    long long when;                // unix time
+    std::string key;               // player key id (16 hex digits), empty = not matched
+};
+struct removed_session {  // recently kicked/banned sessions: refuse their JOINs, repeat the notice to their stray packets
+    uint16_t id;
+    uint32_t nonce;
+    sockaddr_in addr;
+    uint8_t kind;  // RM_KICKED / RM_BANNED
+    std::string reason;
+    uint64_t until_ms, last_notice_ms;
+    std::string key_id;  // a kick also holds for the player's key, so a new session doesn't get around it
+};
+extern std::vector<ban_entry> g_bans;
+extern std::vector<removed_session> g_removed_sessions;
+std::string ip_str(const sockaddr_in &addr);
+int reason_body(uint8_t *out, uint8_t code, const std::string &reason);
+void bans_load();
+const ban_entry *ban_match(const std::string &ip, const std::string &name, const std::string &key = "");
+bool key_id_ok(const std::string &key_id);
+player_slot *find_player(uint16_t id);
+void kick_player(player_slot &player, uint8_t kind, const std::string &reason);
+bool admin_kick(uint16_t id, const std::string &reason_in, std::string *err);
+const ban_entry *admin_ban(uint16_t id, std::string ip, std::string name, const std::string &reason_in, std::string *err,
+                           std::string key = "");
+bool admin_unban(uint32_t id);
+int admin_update(const std::string &target, const std::string &build, std::string *err);
+
+// ---- admin/roles.cpp: player keys and roles (docs/04 "Player keys and roles") ----
+void roles_load();
+void send_roles(const sockaddr_in &to);
+const char *role_of(const player_slot &player);  // "" = plain member
+void send_challenge(player_slot &player);
+bool key_proven(player_slot &player, const uint8_t *body, int body_len);  // a valid AUTH_PROOF: sets player.key_id
+void key_accepted(player_slot &player);                                    // a joined player's key: note, log, role to everyone
+void on_auth_proof(player_slot &player, const uint8_t *body, int body_len);
+void role_cmd(const char *line);
+std::string roles_json();  // for the admin page: {roles: [{name, rgb, name_rgb}], members: [{key, role, note, online}]}
+// role name ("" = member) and colours (0xRRGGBB; name_rgb NAME_RGB_DEFAULT = default), as PLAYER_ROLE sends them
+void role_info(const player_slot &player, std::string *name, uint32_t *role_rgb, uint32_t *name_rgb);
+
+// ---- chat.cpp: text chat (docs/04 "Chat") ----
+// Every player line goes through chat_from_player (rate limit, mute, sanitizing, then plugins_chat / plugins_command).
+void on_chat_send(player_slot &sender, const uint8_t *body, int body_len);
+void chat_from_player(player_slot &sender, std::string text);
+void chat_system(const player_slot &to, const std::string &text);  // a CK_SYSTEM line to one player
+void chat_server(const std::string &text);                          // a CK_SERVER line to everyone (host announcement)
+void chat_tick();                                                   // 100 ms tick: second copies of recent lines
+void chat_player_left(const player_slot &gone);
+bool chat_cmd(const char *line);  // server_cmd.txt: say <text> | mute <id> [minutes] | unmute <id> | mutes; false = not ours
+struct mute_info {
+    std::string name, who;  // who: the key id, or the IP when the player had no key
+    uint64_t left_ms;       // 0 = until unmute / restart
+};
+std::vector<mute_info> chat_mutes();
+bool chat_muted(const player_slot &player);
+
+// ---- admin/http.cpp: admin HTTP (docs/04 "Admin") ----
+struct http_conn {
+    SOCKET sock;
+    std::string request, response;
+    size_t bytes_sent;
+    uint64_t opened_ms;
+    bool response_ready;
+};
+extern SOCKET g_http_listener;
+extern uint64_t g_start_ms;  // for the admin page's uptime
+extern std::vector<http_conn> g_http_conns;
+void http_poll(fd_set &readable);
+void token_load(const char *given);  // --admin-token, else <exe dir>\admin_token.txt (made when missing)
+bool http_start(const char *spec);   // "ip:port", "port" or "off"
+// admin/api.cpp: the /api/* routes behind the token. false = no such route (404); *code 405 = wrong method.
+bool api_handle(bool get, bool post, const std::string &path, std::map<std::string, std::string> &params, int *code,
+                std::string *json);
+// admin/page.cpp: the admin page (GET /)
+std::string admin_page();
+// admin/activity.cpp: what the admin page shows as history (log tail, chat, joins and leaves) and the net counters
+void activity_log(const char *line);  // from log_line, with its timestamp
+void activity_chat(uint8_t kind, uint16_t from, uint16_t to, const std::string &name, const std::string &text);
+void activity_join(const player_slot &player);
+void activity_leave(const player_slot &player, uint8_t reason);
+uint64_t activity_log_seq();  // the newest log line's number
+std::string activity_log_json(uint64_t after);  // [{seq, t, text}] newer than `after`
+std::string activity_chat_json(uint64_t after);
+std::string activity_sessions_json();
+void activity_counts(uint32_t *joins, uint32_t *peak);  // since start
+
+// ---- plugins/plugins.cpp: server Luau plugins (Plugins-Plan.md, docs/18) ----
+void plugins_start(const std::string &dir);  // "" = off (--plugins off)
+void plugins_stop();
+void plugins_tick();  // from the 100 ms server tick: timers, onTick
+bool plugins_join_request(const std::string &name, const sockaddr_in &from, std::string *reason);  // false = refuse
+void plugins_player_joined(const player_slot &player);
+void plugins_player_left(const player_slot &player, uint8_t reason);
+void plugins_cmd(const char *line);  // server_cmd.txt: plugin list|reload|unload
+struct plugin_info {  // for the admin page
+    std::string id, name, version, author, status, last_error;
+    bool running = false, client_only = false;
+    size_t mem_used = 0, mem_peak = 0;
+    int handlers = 0, commands = 0;
+    size_t timers = 0;
+    uint64_t calls = 0;
+    double cpu_ms = 0;
+};
+std::vector<plugin_info> plugins_info();
+// plugins/bundle.cpp: client plugins. The manifest goes out on join and every 5 s (once any client plugin ever existed).
+void send_client_plugins(const sockaddr_in &to);
+void on_plugin_get(player_slot &sender, const uint8_t *body, int body_len);
+// plugins/api_net.cpp: PLUGIN_MSG / PLUGIN_ACK from a client plugin (ot.net, docs/18 "Plugin messages")
+void on_plugin_msg(player_slot &sender, const uint8_t *body, int body_len);
+void on_plugin_ack(player_slot &sender, const uint8_t *body, int body_len);
+void bundles_player_left(uint16_t id);
+bool plugins_write_typings(const std::string &dir);  // --api-stub <dir>: opentruck.luau + opentruck.d.luau (typings.cpp)
+// Chat seam (chat.cpp calls these; onChat/onCommand events come later). false = drop the line; may rewrite *text.
+bool plugins_chat(const player_slot &player, std::string *text);
+// A native weather roll: plugins may change *rain / *minutes (onWeatherRoll). true = a plugin changed it.
+bool plugins_weather_roll(bool *rain, float *minutes);
+void plugins_pause(const player_slot &player, bool paused);  // SF_PAUSED changed in their STATE: onPause / onResume
+// "/cmd args": true = a plugin handled it (else built-ins, else "Unknown command").
+bool plugins_command(const player_slot &player, const std::string &cmd, const std::string &args);
+std::string plugins_command_help();  // "/x <help>, /y" for /help; "" = no plugin commands
+
+// ---- players.cpp: sessions (docs/04) ----
+void send_player_add(const sockaddr_in &to, const player_slot &player);
+player_slot *find_player_by_addr(const sockaddr_in &addr);
+void on_join(const sockaddr_in &from, const uint8_t *body, int body_len);
+// Under --auth required a JOIN only waits: nobody sees the player and nothing is relayed until AUTH_PROOF checks out.
+extern bool g_auth_required;  // --auth required|optional
+extern int g_max_per_ip;      // --max-per-ip: sessions per IP address, waiting ones included (0 = no limit)
+bool on_waiting_packet(const sockaddr_in &from, uint8_t *packet, int len);  // false: not from a waiting player
+void waiting_tick();  // 100 ms: challenge again, time out

@@ -1,0 +1,13 @@
+# build output and fetched libraries
+build/
+third_party/
+
+*.exe
+*.pdb
+__pycache__/
+*.pyc
+
+# what a running server writes
+admin_token.txt
+layouts/
+*.log

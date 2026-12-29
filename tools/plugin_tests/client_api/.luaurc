@@ -1,0 +1,8 @@
+{
+    "languageMode": "nonstrict",
+    "aliases": {
+        "opentruck": "./client/opentruck",
+        "shared": "./shared",
+        "client": "./client"
+    }
+}

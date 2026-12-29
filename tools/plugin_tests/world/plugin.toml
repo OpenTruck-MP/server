@@ -1,0 +1,4 @@
+id = "world"
+name = "World API test"
+version = "1"
+api = 1

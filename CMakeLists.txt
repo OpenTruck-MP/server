@@ -1,0 +1,62 @@
+cmake_minimum_required(VERSION 3.20)
+project(opentruck_server C CXX)
+
+if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/shared/otp.h")
+  message(FATAL_ERROR "shared/ is empty. Run: git submodule update --init")
+endif()
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")  # static CRT, single exe
+add_compile_definitions(_CRT_SECURE_NO_WARNINGS WIN32_LEAN_AND_MEAN NOMINMAX)
+
+# Monocypher (player keys, docs/04 "Player keys and roles"): run shared\tools\fetch_monocypher.ps1 first.
+set(MONOCYPHER_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/monocypher" CACHE PATH "Monocypher root (contains monocypher.h)")
+if(NOT EXISTS "${MONOCYPHER_DIR}/monocypher.h")
+  message(FATAL_ERROR "Monocypher not found at ${MONOCYPHER_DIR}. Run shared/tools/fetch_monocypher.ps1 (Linux: shared/tools/linux/fetch_deps.sh).")
+endif()
+add_library(monocypher STATIC ${MONOCYPHER_DIR}/monocypher.c)
+target_include_directories(monocypher PUBLIC "${MONOCYPHER_DIR}")
+
+# Luau + LuaBridge3 (server plugins, Plugins-Plan.md): run shared\tools\fetch_luau.ps1 first. Only the VM and the compiler.
+set(LUAU_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/luau" CACHE PATH "Luau root (contains VM/, Compiler/)")
+set(LUABRIDGE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/luabridge3" CACHE PATH "LuaBridge3 root (contains LuaBridge/)")
+if(NOT EXISTS "${LUAU_DIR}/VM/include/lua.h" OR NOT EXISTS "${LUABRIDGE_DIR}/LuaBridge/LuaBridge.h")
+  message(FATAL_ERROR "Luau/LuaBridge3 not found at ${LUAU_DIR} / ${LUABRIDGE_DIR}. Run shared/tools/fetch_luau.ps1 (Linux: shared/tools/linux/fetch_deps.sh).")
+endif()
+file(GLOB LUAU_SOURCES ${LUAU_DIR}/Common/src/*.cpp ${LUAU_DIR}/Ast/src/*.cpp ${LUAU_DIR}/Bytecode/src/*.cpp ${LUAU_DIR}/Compiler/src/*.cpp ${LUAU_DIR}/VM/src/*.cpp)
+add_library(luau STATIC ${LUAU_SOURCES})
+target_include_directories(luau PUBLIC "${LUAU_DIR}/Common/include" "${LUAU_DIR}/Ast/include" "${LUAU_DIR}/Bytecode/include" "${LUAU_DIR}/Compiler/include"
+                                       "${LUAU_DIR}/VM/include")
+if(MSVC)
+  target_compile_options(luau PRIVATE /W0 /bigobj)
+endif()
+
+# Build id for the log (OT_GIT_REV in ot_rev.h): git describe of the repo, checked on every build (shared/cmake/git_rev.cmake).
+set(OT_REV_DIR "${CMAKE_BINARY_DIR}/generated")
+add_custom_target(ot_rev
+  COMMAND ${CMAKE_COMMAND} -DREPO=${CMAKE_CURRENT_SOURCE_DIR} -DOUT=${OT_REV_DIR}/ot_rev.h
+          -P ${CMAKE_CURRENT_SOURCE_DIR}/shared/cmake/git_rev.cmake
+  BYPRODUCTS ${OT_REV_DIR}/ot_rev.h VERBATIM)
+
+add_executable(opentruck_server src/main.cpp src/players.cpp src/props.cpp src/props_layouts.cpp src/traffic.cpp src/traffic_handover.cpp src/jobs.cpp src/companies.cpp src/weather.cpp src/ghost.cpp src/mapstyle.cpp src/raycast.cpp src/chat.cpp src/validate.cpp src/admin/bans.cpp src/admin/roles.cpp src/admin/http.cpp src/admin/api.cpp src/admin/activity.cpp src/admin/page.cpp
+               src/plugins/plugins.cpp src/plugins/api.cpp src/plugins/toml.cpp src/plugins/typings.cpp src/plugins/api_world.cpp src/plugins/api_chat.cpp src/plugins/api_props.cpp src/plugins/api_raycast.cpp src/plugins/api_net.cpp src/plugins/api_contact.cpp src/plugins/bundle.cpp src/plat.cpp)
+# Plugin IDE typings from the binding table (docs/18): regenerated on every build so they can't drift from api.cpp.
+# The plugins repo takes its copies from here (its tools/update_typings.ps1).
+set(OT_TYPINGS_DIR "${CMAKE_BINARY_DIR}/typings")
+add_custom_command(TARGET opentruck_server POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E make_directory "${OT_TYPINGS_DIR}"
+  COMMAND $<TARGET_FILE:opentruck_server> --api-stub "${OT_TYPINGS_DIR}"
+  # job point table for ot.jobs.nearest (docs/11 "Company table"), read from next to the exe
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/data/companies.txt" "$<TARGET_FILE_DIR:opentruck_server>/companies.txt"
+  VERBATIM)
+add_dependencies(opentruck_server ot_rev)
+# The protocol header is shared with the client core.
+target_include_directories(opentruck_server PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/shared" "${OT_REV_DIR}")
+target_include_directories(opentruck_server SYSTEM PRIVATE "${LUABRIDGE_DIR}")  # no /W4 noise from its templates
+target_link_libraries(opentruck_server PRIVATE monocypher luau)
+if(WIN32)
+  target_link_libraries(opentruck_server PRIVATE ws2_32 bcrypt)
+endif()
+if(MSVC)
+  target_compile_options(opentruck_server PRIVATE /W4)
+endif()

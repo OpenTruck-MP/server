@@ -1,0 +1,86 @@
+# opentruck server
+
+Run your own opentruck server for American Truck Simulator. It's one program for Windows or Linux, and it doesn't need the game installed.
+
+It's in public beta. So far it has had two real PCs on it plus scripted players, and I don't know yet how it does with a full server.
+
+## Build it on Windows
+
+You need Visual Studio 2022 with the C++ workload, and CMake.
+
+```powershell
+git clone --recursive https://github.com/OpenTruck-MP/server
+cd server
+shared\tools\fetch_monocypher.ps1
+shared\tools\fetch_luau.ps1
+tools\build_server.ps1
+```
+
+You get `build\server\Release\opentruck_server.exe`.
+
+## Build it on Linux
+
+You need `g++`, `cmake`, `curl` and `python3`. My own server runs on Ubuntu.
+
+```sh
+git clone --recursive https://github.com/OpenTruck-MP/server
+cd server
+bash tools/linux/server.sh build
+```
+
+You get `build/server/opentruck_server`. (`server.sh restart` and `run_server.sh` are for my own server, you don't need them.)
+
+If CMake says `shared/ is empty`, run `git submodule update --init`.
+
+## Run it
+
+```
+opentruck_server --bind 0.0.0.0 --name "My server"
+```
+
+Without `--bind` only your own PC can join. For players outside your network, forward UDP port 42870.
+
+- `--traffic shared` gives everyone the same AI cars (still being tested, the default is no AI cars)
+- `--prop-roles all` lets everyone place props (the default is only the owner and admin roles)
+- `--game ets2` is for an ETS2 server (not tried in the game yet)
+
+[Every option](https://opentruck.xyz/docs/server-options) is on the site.
+
+## Admin page
+
+It's at `http://127.0.0.1:42880/` on the server's PC. The token is in `admin_token.txt` next to the server.
+
+It's plain HTTP, so keep it inside your network.
+
+## Security
+
+- Game traffic isn't encrypted.
+- There's no server password.
+- Players are recognised by a key their client makes, and they can't join without one. Roles and bans use it, but someone who deletes their key gets a new one.
+
+## Plugins
+
+Copy plugins into a `plugins` folder next to the server. The ones I made are in the [plugins repo](https://github.com/OpenTruck-MP/plugins).
+
+## Test it
+
+The scripts in `tools/` need Python 3 and nothing else. These start their own server, so run them one at a time:
+
+```
+python tools/chat_test.py
+python tools/layout_test.py
+python tools/attach_test.py
+python tools/guard_test.py
+python tools/fuzz_accessories.py server
+```
+
+`admin_test.py` and `prop_test.py` need a test server started with `--auth optional --prop-roles all`, the top of each file says how. `fake_client.py` is a fake player you can drive around.
+
+## Uses
+
+- [Luau](https://github.com/luau-lang/luau) and [LuaBridge3](https://github.com/kunitoki/LuaBridge3) for plugins
+- [Monocypher](https://github.com/LoupVaillant/Monocypher) for player keys
+
+## License
+
+GPL v3, see [LICENSE](LICENSE).

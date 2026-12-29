@@ -1,0 +1,4 @@
+id = "requires"
+name = "test requires"
+version = "0"
+api = 1

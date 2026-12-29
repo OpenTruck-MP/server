@@ -1,0 +1,6 @@
+# Client runtime test (docs/18 "Client plugins"): require, timers, errors, a missing permission, a multi-chunk bundle.
+id = "client_api"
+name = "Client API test"
+version = "1"
+api = 1
+permissions = ["ui"]   # no "telemetry": ot.me and onGhostChange must be nil
