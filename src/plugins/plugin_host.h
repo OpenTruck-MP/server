@@ -125,6 +125,7 @@ void plugins_each_handler(event_id event, const std::function<int(plugin &, lua_
 // One handler (by registry ref) with push()'s arguments, no results. false when it errored or the plugin is gone.
 bool plugins_call_ref(plugin &p, int ref, const std::function<int(lua_State *)> &push, const char *what);
 std::vector<plugin *> plugins_loaded();
+bool over_budget(const plugin &p);  // the running call used up its time
 
 // ---- api.cpp ----
 void remember_key(uint16_t id, uint32_t nonce, const std::string &key);  // of a player who leaves, so p.key still works
@@ -181,6 +182,9 @@ void zones_tick();              // from plugins_tick
 // ---- api_store.cpp: ot.store ----
 void build_store_api(lua_State *L, api_doc *doc);  // the opentruck table is on top of the stack
 void store_api_types(api_doc *doc);
+void build_db_api(lua_State *L, api_doc *doc);  // api_db.cpp: ot.db
+void store_export(const std::string &id);       // store_files.cpp: `plugin export` / `plugin import`
+void store_import(const std::string &id, const std::function<void()> &stop, const std::function<void()> &start);
 void store_release(plugin &p);  // unloading: saves and closes its file
 void store_tick();              // from plugins_tick: saves what plugins set since the last one
 

@@ -513,6 +513,7 @@ void build_api(plugin &p, api_doc *doc) {
     build_contact_api(L, doc);
     build_zones_api(L, doc);
     build_store_api(L, doc);
+    build_db_api(L, doc);
     lua_pushinteger(L, API_VERSION);
     lua_setfield(L, -2, "api");
     lua_newtable(L);

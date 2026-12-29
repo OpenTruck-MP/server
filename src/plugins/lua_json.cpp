@@ -8,7 +8,6 @@
 #include "lua_json.h"
 
 namespace plugin_host {
-namespace {
 bool utf8_ok(const char *text, size_t len) {
     const uint8_t *p = (const uint8_t *)text, *end = p + len;
     while (p < end) {
@@ -25,6 +24,7 @@ bool utf8_ok(const char *text, size_t len) {
     }
     return true;
 }
+namespace {
 const char *put_string(const char *text, size_t len, std::string &out) {
     if (!utf8_ok(text, len)) return "text must be UTF-8";
     out += '"';
@@ -173,7 +173,7 @@ struct reader {
         return p < end && *p++ == '"';
     }
 };
-bool get(lua_State *L, reader &r, int depth) {
+bool get(lua_State *L, reader &r, int depth_left) {
     r.space();
     if (r.p >= r.end || !lua_checkstack(L, 4)) return false;
     char c = *r.p;
@@ -195,7 +195,7 @@ bool get(lua_State *L, reader &r, int depth) {
         lua_pushnumber(L, value);
         return true;
     }
-    if ((c != '[' && c != '{') || depth >= JSON_MAX_DEPTH) return false;
+    if ((c != '[' && c != '{') || depth_left <= 0) return false;
     r.p++;
     char close = c == '[' ? ']' : '}';
     lua_newtable(L);
@@ -207,7 +207,7 @@ bool get(lua_State *L, reader &r, int depth) {
             if (!r.string(&key) || !r.take(':')) return false;
             lua_pushlstring(L, key.data(), key.size());
         }
-        if (!get(L, r, depth + 1)) return false;
+        if (!get(L, r, depth_left - 1)) return false;
         if (c == '{') lua_rawset(L, -3);
         else lua_rawseti(L, -2, i);
         if (r.take(close)) return true;
@@ -224,10 +224,10 @@ const char *json_encode(lua_State *L, int idx, size_t max_bytes, std::string *ou
     if (!err && out->size() > max_bytes) err = "too big";
     return err;
 }
-bool json_decode(lua_State *L, const char *text, size_t len) {
+bool json_decode(lua_State *L, const char *text, size_t len, int max_depth) {
     int top = lua_gettop(L);
     reader r{text, text + len};
-    if (get(L, r, 0)) {
+    if (get(L, r, max_depth)) {
         r.space();
         if (r.p == r.end) return true;
     }

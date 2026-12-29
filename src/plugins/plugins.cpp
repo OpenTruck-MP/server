@@ -46,7 +46,7 @@ void *plugin_alloc(void *ud, void *ptr, size_t osize, size_t nsize) {
 void plugin_interrupt(lua_State *L, int gc) {
     if (gc >= 0) return;  // GC step: not a safe point to raise from
     plugin *p = plugin_of(L);
-    if (p->deadline && qpc() > p->deadline)  // stays past the deadline: a script that pcall()s the error is stopped again
+    if (over_budget(*p))  // stays past the deadline: a script that pcall()s the error is stopped again
         luaL_error(L, "cpu budget exceeded (%d ms)", p->budget_ms);
 }
 
@@ -386,6 +386,7 @@ bool plugin_host::plugins_call_ref(plugin &p, int ref, const std::function<int(l
     flush_deferred();
     return ok;
 }
+bool plugin_host::over_budget(const plugin_host::plugin &p) { return p.deadline && qpc() > p.deadline; }
 std::vector<plugin *> plugin_host::plugins_loaded() {
     std::vector<plugin *> out;
     for (auto &p : g_list)
@@ -488,7 +489,7 @@ std::vector<plugin_info> plugins_info() {
     }
     return out;
 }
-// server_cmd.txt: plugin list | plugin reload <id|all> | plugin unload <id|all>
+// server_cmd.txt: plugin list | plugin reload <id|all> | plugin unload <id|all> | plugin export <id> | plugin import <id>
 void plugins_cmd(const char *line) {
     char verb[16] = {}, arg[64] = {};
     sscanf(line, "%*s %15s %63s", verb, arg);
@@ -512,9 +513,20 @@ void plugins_cmd(const char *line) {
         bundles_log();
         return;
     }
+    bool import = !strcmp(verb, "import");
+    if ((import || !strcmp(verb, "export")) && valid_id(arg)) {
+        plugin *running = nullptr;
+        for (auto &p : g_list)
+            if (p->id == arg && p->L) running = p.get();
+        if (!import) store_export(arg);
+        else store_import(arg, [&] { if (running) unload(*running, "unloaded for import", true); }, [&] { if (running) load(*running); });
+        flush_deferred();
+        rebuild_bundles();
+        return;
+    }
     bool reload = !strcmp(verb, "reload") || !strcmp(verb, "load");
     if ((!reload && strcmp(verb, "unload")) || !arg[0]) {
-        log_line("cmd: usage: plugin list | plugin reload <id|all> | plugin unload <id|all>");
+        log_line("cmd: usage: plugin list | plugin reload <id|all> | plugin unload <id|all> | plugin export <id> | plugin import <id>");
         return;
     }
     if (reload) scan();

@@ -5,24 +5,13 @@
 #include <iterator>
 
 #include "lua_json.h"
-#include "plugin_host.h"
-#include "sqlite3.h"
+#include "store_db.h"
 
 namespace plugin_host {
 namespace {
-constexpr size_t MAX_STORE_KEY = 128, MAX_STORE_VALUE = 64 << 10;
 constexpr int PAGE_SIZE = 4096, MAX_PAGES = (64 << 20) / PAGE_SIZE;  // 64 MB per plugin
-
-struct store_db {
-    sqlite3 *db = nullptr;
-    sqlite3_stmt *get = nullptr, *set = nullptr, *remove = nullptr, *keys = nullptr;
-    bool writing = false;  // inside a transaction
-    std::string broken;    // why it can't be used, until the plugin is loaded again
-};
 std::map<plugin *, store_db> g_stores;
 
-std::string data_dir() { return g_layout_dir + OT_SLASH "plugin_data"; }
-std::string db_path(const plugin &p) { return data_dir() + OT_SLASH + p.id + ".sqlite"; }
 std::string utf8_path(const std::string &path) {  // SQLite wants UTF-8, our Windows paths are in the ANSI code page
 #ifdef _WIN32
     wchar_t wide[1024];
@@ -32,43 +21,58 @@ std::string utf8_path(const std::string &path) {  // SQLite wants UTF-8, our Win
 #endif
     return path;
 }
-void close_db(store_db &store) {
+}  // namespace
+
+std::string store_path(const std::string &id, const char *extension) { return g_layout_dir + OT_SLASH "plugin_data" OT_SLASH + id + extension; }
+void store_close_file(store_db &store) {
     for (sqlite3_stmt *stmt : {store.get, store.set, store.remove, store.keys}) sqlite3_finalize(stmt);
     sqlite3_close(store.db);
     store.db = nullptr;
     store.get = store.set = store.remove = store.keys = nullptr;
     store.writing = false;
 }
-// The plugin's open database, or null: it has none yet (make = false) or it is broken (*err says why).
-store_db *open_db(plugin &p, bool make, std::string *err) {
+bool store_open_file(store_db &store, const std::string &path, std::string *err) {
+    CreateDirectoryA(g_layout_dir.c_str(), NULL);
+    CreateDirectoryA((g_layout_dir + OT_SLASH "plugin_data").c_str(), NULL);
+    std::string setup = "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA trusted_schema = OFF; PRAGMA temp_store = MEMORY; "
+                        "PRAGMA max_page_count = " + std::to_string(MAX_PAGES) + "; CREATE TABLE IF NOT EXISTS kv(scope TEXT NOT NULL, "
+                        "key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(scope, key)) WITHOUT ROWID;";
+    auto prepare = [&](const char *sql, sqlite3_stmt **stmt) { return sqlite3_prepare_v3(store.db, sql, -1, SQLITE_PREPARE_PERSISTENT, stmt, nullptr) == SQLITE_OK; };
+    if (sqlite3_open_v2(utf8_path(path).c_str(), &store.db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr) == SQLITE_OK) {
+        sqlite3_busy_timeout(store.db, 20);  // someone has it open in a database browser
+        if (sqlite3_exec(store.db, setup.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK &&
+            prepare("SELECT value FROM kv WHERE scope = ?1 AND key = ?2", &store.get) &&
+            prepare("INSERT INTO kv(scope, key, value) VALUES(?1, ?2, ?3) ON CONFLICT(scope, key) DO UPDATE SET value = ?3", &store.set) &&
+            prepare("DELETE FROM kv WHERE scope = ?1 AND key = ?2", &store.remove) &&
+            prepare("SELECT key FROM kv WHERE scope = ?1 AND substr(key, 1, length(?2)) = ?2 ORDER BY key", &store.keys))
+            return true;
+    }
+    *err = std::string("can't use the plugin's storage: ") + (store.db ? sqlite3_errmsg(store.db) : "out of memory");
+    store_close_file(store);
+    return false;
+}
+store_db *store_open(plugin &p, bool make, std::string *err) {
     store_db &store = g_stores[&p];
     if (store.db) return &store;
-    std::string path = db_path(p);
+    std::string path = store_path(p.id, ".sqlite");
     if (store.broken.empty()) {
         if (!make && GetFileAttributesA(path.c_str()) == INVALID_FILE_ATTRIBUTES) return nullptr;
-        CreateDirectoryA(g_layout_dir.c_str(), NULL);
-        CreateDirectoryA(data_dir().c_str(), NULL);
-        std::string setup = "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA trusted_schema = OFF; PRAGMA max_page_count = " +
-                            std::to_string(MAX_PAGES) + "; CREATE TABLE IF NOT EXISTS kv(scope TEXT NOT NULL, key TEXT NOT NULL, "
-                            "value TEXT NOT NULL, PRIMARY KEY(scope, key)) WITHOUT ROWID;";
-        auto prepare = [&](const char *sql, sqlite3_stmt **stmt) { return sqlite3_prepare_v3(store.db, sql, -1, SQLITE_PREPARE_PERSISTENT, stmt, nullptr) == SQLITE_OK; };
-        if (sqlite3_open_v2(utf8_path(path).c_str(), &store.db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr) == SQLITE_OK) {
-            sqlite3_busy_timeout(store.db, 20);  // someone has it open in a database browser
-            if (sqlite3_exec(store.db, setup.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK &&
-                prepare("SELECT value FROM kv WHERE scope = ?1 AND key = ?2", &store.get) &&
-                prepare("INSERT INTO kv(scope, key, value) VALUES(?1, ?2, ?3) ON CONFLICT(scope, key) DO UPDATE SET value = ?3", &store.set) &&
-                prepare("DELETE FROM kv WHERE scope = ?1 AND key = ?2", &store.remove) &&
-                prepare("SELECT key FROM kv WHERE scope = ?1 AND substr(key, 1, length(?2)) = ?2 ORDER BY key", &store.keys))
-                return &store;
+        if (store_open_file(store, path, &store.broken)) {
+            db_guard(p, store);
+            return &store;
         }
-        store.broken = std::string("can't use the plugin's storage: ") + (store.db ? sqlite3_errmsg(store.db) : "out of memory");
-        close_db(store);
         log_line("[%s] %s (%s). `plugin reload %s` tries again", p.id.c_str(), store.broken.c_str(), path.c_str(), p.id.c_str());
     }
     *err = store.broken;
     return nullptr;
 }
-void commit(plugin &p, store_db &store) {
+bool store_begin(store_db &store, std::string *err) {
+    if (store.writing) return true;
+    if (store.in_transaction) return *err = "this transaction was already undone by an error", false;
+    if (sqlite3_exec(store.db, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr) != SQLITE_OK) return *err = sqlite3_errmsg(store.db), false;
+    return store.writing = true;
+}
+void store_commit(plugin &p, store_db &store) {
     if (!store.writing) return;
     if (sqlite3_exec(store.db, "COMMIT", nullptr, nullptr, nullptr) == SQLITE_OK) store.writing = false;
     else if (sqlite3_get_autocommit(store.db)) {
@@ -76,8 +80,24 @@ void commit(plugin &p, store_db &store) {
         store.writing = false;
     }  // else (busy): still open, the next tick tries again
 }
+void store_flush(const std::string &id) {
+    for (auto &[p, store] : g_stores)
+        if (p->id == id) store_commit(*p, store);
+}
 void bind_text(sqlite3_stmt *stmt, int at, const std::string &text) { sqlite3_bind_text(stmt, at, text.data(), (int)text.size(), SQLITE_TRANSIENT); }
+const char *store_put(store_db &store, const std::string &scope, const std::string &key, const std::string &value) {
+    bind_text(store.set, 1, scope);
+    bind_text(store.set, 2, key);
+    bind_text(store.set, 3, value);
+    int code = sqlite3_step(store.set);
+    const char *why = code == SQLITE_DONE ? nullptr : code == SQLITE_FULL ? "the plugin's storage is full" : sqlite3_errmsg(store.db);
+    static std::string kept;  // errmsg changes with the reset
+    if (why) kept = why, why = kept.c_str();
+    sqlite3_reset(store.set);
+    return why;
+}
 
+namespace {
 // Whose values: the closure's upvalue. "" = the plugin's own, a key id, false = a player without a key (nothing is kept).
 bool scope_of(lua_State *L, std::string *scope) {
     int at = lua_upvalueindex(1);
@@ -88,7 +108,8 @@ bool scope_of(lua_State *L, std::string *scope) {
 std::string key_arg(lua_State *L, int idx) {
     size_t len;
     const char *key = luaL_checklstring(L, idx, &len);
-    if (len == 0 || len > MAX_STORE_KEY || strlen(key) != len) luaL_error(L, "store: a key is 1 to %d characters", (int)MAX_STORE_KEY);
+    if (len == 0 || len > MAX_STORE_KEY || strlen(key) != len) luaL_error(L, "store: a key is 1 to %d bytes", (int)MAX_STORE_KEY);
+    if (!utf8_ok(key, len)) luaL_error(L, "store: a key must be UTF-8");
     return std::string(key, len);
 }
 int refuse(lua_State *L, const std::string &why) {
@@ -100,7 +121,7 @@ int refuse(lua_State *L, const std::string &why) {
 int l_get(lua_State *L) {
     std::string key = key_arg(L, 1), scope, err, value;
     plugin &p = *plugin_of(L);
-    store_db *store = scope_of(L, &scope) ? open_db(p, false, &err) : nullptr;
+    store_db *store = scope_of(L, &scope) ? store_open(p, false, &err) : nullptr;
     bool found = false;
     if (store) {
         bind_text(store->get, 1, scope);
@@ -123,32 +144,33 @@ int l_set(lua_State *L) {
     bool remove = lua_isnil(L, 2);
     if (const char *why = json_encode(L, 2, MAX_STORE_VALUE, &value)) return refuse(L, why);
     if (!scope_of(L, &scope)) return refuse(L, "this player has no key");
-    store_db *store = open_db(p, !remove, &err);
+    store_db *store = store_open(p, !remove, &err);
     if (!store) {
         if (!err.empty()) return refuse(L, err);
         lua_pushboolean(L, 1);  // nothing stored yet, so nothing to remove
         return 1;
     }
-    if (!store->writing) {
-        if (sqlite3_exec(store->db, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr) != SQLITE_OK) return refuse(L, sqlite3_errmsg(store->db));
-        store->writing = true;
+    if (!store_begin(*store, &err)) return refuse(L, err);
+    if (!remove) {
+        if (const char *why = store_put(*store, scope, key, value)) err = why;
+    } else {
+        bind_text(store->remove, 1, scope);
+        bind_text(store->remove, 2, key);
+        if (sqlite3_step(store->remove) != SQLITE_DONE) err = sqlite3_errmsg(store->db);
+        sqlite3_reset(store->remove);
     }
-    sqlite3_stmt *stmt = remove ? store->remove : store->set;
-    bind_text(stmt, 1, scope);
-    bind_text(stmt, 2, key);
-    if (!remove) bind_text(stmt, 3, value);
-    int code = sqlite3_step(stmt);
-    if (code != SQLITE_DONE) err = code == SQLITE_FULL ? "the plugin's storage is full" : sqlite3_errmsg(store->db);
-    sqlite3_reset(stmt);
-    if (sqlite3_get_autocommit(store->db)) store->writing = false;  // the error rolled everything back
-    if (code != SQLITE_DONE) return refuse(L, err);
+    if (sqlite3_get_autocommit(store->db)) {  // the error undid the whole tick's changes, not only this one
+        store->writing = false;
+        log_line("[%s] storage: the changes of the last 0.1 s are lost: %s", p.id.c_str(), err.c_str());
+    }
+    if (!err.empty()) return refuse(L, err);
     lua_pushboolean(L, 1);
     return 1;
 }
 int l_keys(lua_State *L) {
     std::string prefix = luaL_optstring(L, 1, ""), scope, err;
     std::vector<std::string> keys;
-    if (store_db *store = scope_of(L, &scope) ? open_db(*plugin_of(L), false, &err) : nullptr) {
+    if (store_db *store = scope_of(L, &scope) ? store_open(*plugin_of(L), false, &err) : nullptr) {
         bind_text(store->keys, 1, scope);
         bind_text(store->keys, 2, prefix);
         while (sqlite3_step(store->keys) == SQLITE_ROW) keys.emplace_back((const char *)sqlite3_column_text(store->keys, 0));
@@ -203,13 +225,13 @@ void store_release(plugin &p) {
     auto it = g_stores.find(&p);
     if (it == g_stores.end()) return;
     if (it->second.db) {
-        commit(p, it->second);
+        store_commit(p, it->second);
         if (it->second.writing) log_line("[%s] storage: the last changes are lost, the file is in use", p.id.c_str());
-        close_db(it->second);
+        store_close_file(it->second);
     }
     g_stores.erase(it);
 }
 void store_tick() {
-    for (auto &[p, store] : g_stores) commit(*p, store);
+    for (auto &[p, store] : g_stores) store_commit(*p, store);
 }
 }  // namespace plugin_host
