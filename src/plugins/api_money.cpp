@@ -50,7 +50,32 @@ int money_assign(lua_State *L) {
     double amount = amount_arg(L);
     return answer(L, money_set(key, amount, name_of(L)));
 }
+int money_fine(lua_State *L) {  // p:fine(amount, reason) -> what they paid, or nil and why
+    std::string key = who_arg(L), name = name_of(L), reason = chat_clean(luaL_checkstring(L, 3));
+    double amount = amount_arg(L), had = money_get(key), paid = amount < had ? amount : had;
+    if (amount < 1) luaL_error(L, "fine: the amount is 1 or more");
+    if (reason.empty()) luaL_error(L, "fine: it needs a reason");
+    lua_getfield(L, 1, "id");
+    player_slot *slot = find_player((uint16_t)lua_tointeger(L, -1));
+    lua_pop(L, 1);
+    const char *why = key.empty() ? "this player has no key" : !slot || slot->key_id != key ? "they are gone" : money_set(key, had - paid, name);
+    if (why) {
+        lua_pushnil(L);
+        lua_pushstring(L, why);
+        return 2;
+    }
+    char text[96];
+    snprintf(text, sizeof text, "You were fined %.0f, and you have %.0f left. ", amount, had - paid);
+    chat_system(*slot, text + reason);
+    log_line("[%s] fined %s (%s) %.0f, paid %.0f: %s", plugin_of(L)->id.c_str(), name.c_str(), key.c_str(), amount, paid, reason.c_str());
+    plugins_fined(*slot, amount, paid, reason, plugin_of(L)->id);
+    lua_pushnumber(L, paid);
+    return 1;
+}
 void build_money_api(lua_State *L, api_doc *doc) {
+    if (doc)
+        doc->types.push_back({"Fine", "{ amount: number, paid: number, reason: string, by: string }",
+                              "onFine. paid is less than amount when they didn't have enough. by = the id of the plugin that fined them."});
     add_table(L, doc, "money", "Balances by player key, for players who are offline. For someone online: p.money, p:addMoney, p:setMoney.", MONEY,
               std::size(MONEY));
 }

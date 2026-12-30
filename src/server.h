@@ -537,6 +537,7 @@ bool plugins_prop_place(const player_slot &player, uint32_t id, prop_spec *spec,
 bool plugins_chat(const player_slot &player, std::string *text);
 // A native weather roll: plugins may change *rain / *minutes (onWeatherRoll). true = a plugin changed it.
 bool plugins_weather_roll(bool *rain, float *minutes);
+void plugins_fined(const player_slot &player, double amount, double paid, const std::string &reason, const std::string &by);  // onFine
 void plugins_pause(const player_slot &player, bool paused);  // SF_PAUSED changed in their STATE: onPause / onResume
 // "/cmd args": true = a plugin handled it (else built-ins, else "Unknown command").
 bool plugins_command(const player_slot &player, const std::string &cmd, const std::string &args);

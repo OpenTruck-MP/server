@@ -538,6 +538,9 @@ void build_api(plugin &p, api_doc *doc) {
                 "already. It goes away when they leave or your plugin unloads.")
         .method("addMoney", money_add, "amount: number", "(boolean, string?)",
                 "Adds a whole number to their balance; a negative one takes. false and why when they don't have enough: nothing changes then.")
+        .method("fine", money_fine, "amount: number, reason: string", "(number?, string?)",
+                "Fines them: takes the amount from their balance, or all they have if that's less, and tells them why. Returns what they paid, "
+                "or nil and why: they are gone, or have no key. Never touches the money in their game.")
         .method("setMoney", money_assign, "amount: number", "(boolean, string?)", "Sets their balance, a whole number from 0.")
         .method("kick", &lua_player::kick, "reason: string?", "boolean",
                 "Kick with an optional reason shown to them (60 s rejoin block). false if gone.")

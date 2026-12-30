@@ -458,6 +458,25 @@ std::vector<plugin *> plugin_host::plugins_loaded() {
     return out;
 }
 
+void plugins_fined(const player_slot &player, double amount, double paid, const std::string &reason, const std::string &by) {
+    auto run = [id = player.id, nonce = player.nonce, name = player.name, amount, paid, reason, by] {
+        fire_all(EV_FINE, [&](lua_State *T) {
+            push_player(T, id, nonce, name);
+            lua_newtable(T);
+            lua_pushnumber(T, amount);
+            lua_setfield(T, -2, "amount");
+            lua_pushnumber(T, paid);
+            lua_setfield(T, -2, "paid");
+            lua_pushstring(T, reason.c_str());
+            lua_setfield(T, -2, "reason");
+            lua_pushstring(T, by.c_str());
+            lua_setfield(T, -2, "by");
+            return 2;
+        });
+    };
+    if (g_depth) g_deferred.push_back(run);
+    else run();
+}
 void plugins_pause(const player_slot &player, bool paused) {
     auto run = [id = player.id, nonce = player.nonce, name = player.name, paused] {
         fire_all(paused ? EV_PAUSE : EV_RESUME, [&](lua_State *T) {
