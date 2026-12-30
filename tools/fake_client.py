@@ -525,6 +525,7 @@ def main():
     ap.add_argument('--mirror', type=int, default=0, help='handover test: send copies of N moving cars of other players as ours '
                     '(fake_traffic.py); put --center over 500 m from them')
     ap.add_argument('--mirror-delay', type=float, default=2.0, help='seconds the copies run behind their originals')
+    ap.add_argument('--mirror-side', type=float, default=0, help='m the copies drive to the right of their originals (negative = left)')
     ap.add_argument('--mirror-trailers', action='store_true', help='only mirror cars with trailers (their poses are copied)')
     ap.add_argument('--mirror-near', type=float, default=0, help='only mirror cars within this many m of their owner (0 = any)')
     ap.add_argument('--accept', action='store_true', help='handover test: take every offered car (done) without a game')
@@ -576,7 +577,7 @@ def main():
     cl.t_owncount = {}
     if not a.legacy:  # handover messages (logs renames; takes part only with --mirror / --accept)
         cl.ext = TrafficExt(cl, mirror=a.mirror, delay=a.mirror_delay, accept=a.accept, center=getattr(a, 'center', None),
-                            near=a.mirror_near, trailers_only=a.mirror_trailers)
+                            near=a.mirror_near, trailers_only=a.mirror_trailers, side=a.mirror_side)
     def entries(spec):
         if spec.startswith('@'):
             with open(spec[1:], encoding='utf-8') as f:

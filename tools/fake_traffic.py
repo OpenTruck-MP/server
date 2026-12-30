@@ -64,10 +64,19 @@ class Source:
         self.last_rx = 0.0
 
 
+def right_of(q):
+    """Unit vector to the right (+X) of a pose, flat on the ground. q = w, x, y, z."""
+    w, x, y, z = q
+    rx, rz = 1 - 2 * (y * y + z * z), 2 * (x * z - w * y)
+    n = (rx * rx + rz * rz) ** 0.5
+    return (rx / n, 0.0, rz / n) if n > 1e-6 else (0.0, 0.0, 0.0)
+
+
 class TrafficExt:
-    def __init__(self, cl, mirror=0, delay=2.0, accept=False, center=None, near=0, trailers_only=False):
+    def __init__(self, cl, mirror=0, delay=2.0, accept=False, center=None, near=0, trailers_only=False, side=0.0):
         self.cl, self.mirror, self.delay, self.accept, self.near = cl, mirror, delay, accept, near
         self.trailers_only = trailers_only
+        self.side = side  # m to the right of the original (negative = left), so a stopped copy isn't inside it
         self.center = center or [0, 0, 0]
         self.sources = {}     # (owner, car) -> Source
         self.player_pos = {}  # player id -> (x, y, z) from STATE
@@ -249,10 +258,13 @@ class TrafficExt:
             if not s:
                 continue
             pos, q, speed, lights = s
+            shift = [self.side * r for r in right_of(q)]  # the trailers move by the same vector, so the hitch stays together
+            pos = [a + b for a, b in zip(pos, shift)]
             cars.append(TCAR_B.pack(mine, *(round(x * 100) for x in pos), *(round(max(-1, min(1, x)) * 32767) for x in q),
                                     round(speed * 100), lights))
             tr = self.sample_trailers(src, t)
             if tr:
+                tr = [([a + b for a, b in zip(p, shift)], tq) for p, tq in tr]
                 trailers.append(struct.pack('<IB', mine, len(tr)) + b''.join(
                     TTRAILER_POSE.pack(*(round(x * 100) for x in p), *(round(max(-1, min(1, x)) * 32767) for x in q)) for p, q in tr))
             lane = [ln for ln in src.lanes if ln[0] <= t]
