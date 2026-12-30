@@ -85,6 +85,7 @@ static void send_line(const player_slot *to_one, uint16_t about, uint8_t kind, u
                       const std::string &role, uint32_t role_rgb, uint32_t name_rgb, const std::string &text) {
     if (text.empty()) return;
     activity_chat(kind, about, to_one ? to_one->id : to_id, name, text);
+    webapi_chat(kind, about, name, text);
     otp::chat_msg_body head = {g_next_mid++, kind, to_id, role_rgb, name_rgb};
     head.name_len = (uint8_t)(name.size() < (size_t)otp::MAX_NAME ? name.size() : otp::MAX_NAME);
     head.role_len = (uint8_t)(role.size() < (size_t)otp::MAX_ROLE ? role.size() : otp::MAX_ROLE);

@@ -70,9 +70,11 @@ static void http_reply(http_conn &conn, int code, const char *content_type, cons
     const char *status = code == 200   ? "OK"
                          : code == 400 ? "Bad Request"
                          : code == 401 ? "Unauthorized"
+                         : code == 403 ? "Forbidden"
                          : code == 404 ? "Not Found"
                          : code == 405 ? "Method Not Allowed"
                          : code == 413 ? "Payload Too Large"
+                         : code == 429 ? "Too Many Requests"
                                        : "Error";
     char head[320];
     snprintf(head, sizeof head,
@@ -127,6 +129,11 @@ static void http_handle(http_conn &conn, const std::string &head, const std::str
     if (!_strnicmp(token.c_str(), "Bearer ", 7)) token = token.substr(7);
     else token = http_header(head, "X-Admin-Token");
     if (token.empty() && params.count("token")) token = params["token"];
+    if (!path.compare(0, 8, "/api/v1/")) {
+        webapi_answer answer = webapi_handle(conn, get, post, path, token, params);
+        if (answer.code) http_json(conn, answer.code, answer.json);
+        return;
+    }
     if (!token_ok(token)) {
         if (g_verbose) log_line("http: %s %s refused (bad token)", method, path.c_str());
         http_err(conn, 401, "admin token missing or wrong");
@@ -171,13 +178,21 @@ void http_poll(fd_set &readable) {
         }
     for (size_t i = 0; i < g_http_conns.size();) {
         http_conn &conn = g_http_conns[i];
-        bool close = now_ms() - conn.opened_ms > 10000;
+        bool close = now_ms() - conn.opened_ms > 10000 && conn.waits_for.empty();
+        std::string json;
+        if (!conn.waits_for.empty() && !conn.response_ready && webapi_waited(conn, &json)) {
+            http_json(conn, 200, json);
+            conn.waits_for.clear();
+            conn.opened_ms = now_ms();
+        }
         if (!conn.response_ready && FD_ISSET(conn.sock, &readable)) {
             char chunk[4096];
             int received = recv(conn.sock, chunk, sizeof chunk, 0);
             if (received > 0) {
-                conn.request.append(chunk, received);
-                http_try(conn);
+                if (conn.waits_for.empty()) {  // more than one request on a connection isn't a thing here
+                    conn.request.append(chunk, received);
+                    http_try(conn);
+                }
             } else if (received == 0 || WSAGetLastError() != WSAEWOULDBLOCK) {
                 close = true;
             }

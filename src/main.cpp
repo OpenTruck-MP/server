@@ -145,6 +145,7 @@ static void server_cmd(const char *line, const char *by) {
     if (playtime_cmd(line)) return;  // playtime [<id or key>] | trust|untrust <id or key>
     if (money_cmd(line)) return;  // money [<id or key>] | money add|set <id or key> <amount>
     if (allowlist_cmd(line)) return;  // allow [<id or key> [name]] | disallow <id or key>
+    if (webapi_cmd(line)) return;  // api | api add <name> <rights> | api remove <name>
     if (rules_cmd(line)) return;  // rules | rule <name> <value>
     if (zones_cmd(line)) return;  // zones | zone add|remove|ghost|enter|leave ...
     if (weather_cmd(line)) return;  // weather [rain|clear [minutes]] | weather chance <0..1>
@@ -481,6 +482,7 @@ int main(int argc, char **argv) {
     reports_load();
     chat_filter_load();
     host_zones_load();
+    webapi_load();
     g_start_ms = now_ms();
     token_load(opt.admin_token.empty() ? nullptr : opt.admin_token.c_str());
     if (!http_start(opt.http.c_str())) return 1;
@@ -549,6 +551,7 @@ int main(int argc, char **argv) {
             prop_models_tick();
             chat_filter_tick();
             host_zones_tick();
+            webapi_tick();
             password_tick();
             traffic_pick_owner();
             traffic_auto_tick();

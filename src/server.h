@@ -445,6 +445,8 @@ struct http_conn {
     size_t bytes_sent;
     uint64_t opened_ms;
     bool response_ready;
+    std::string waits_for;      // the API token whose /events request waits for something new, "" = it doesn't wait
+    uint64_t after = 0, wait_until_ms = 0;
 };
 extern SOCKET g_http_listener;
 extern uint64_t g_start_ms;  // for the admin page's uptime
@@ -455,6 +457,19 @@ bool http_start(const char *spec);   // "ip:port", "port" or "off"
 // admin/api.cpp: the /api/* routes behind the token. false = no such route (404); *code 405 = wrong method.
 bool api_handle(bool get, bool post, const std::string &path, std::map<std::string, std::string> &params, int *code,
                 std::string *json);
+// admin/webapi.cpp: /api/v1/*, for outside tools with their own tokens (docs/04 "Web API")
+struct webapi_answer {
+    int code;  // 0 = later, webapi_waited says when
+    std::string json;
+};
+webapi_answer webapi_handle(http_conn &conn, bool get, bool post, const std::string &path, const std::string &given, std::map<std::string, std::string> &params);
+bool webapi_waited(const http_conn &conn, std::string *json);  // true = answer it with this now
+void webapi_load();
+void webapi_tick();
+bool webapi_cmd(const char *line);  // api ...; false = not ours
+void webapi_joined(const player_slot &player);
+void webapi_left(const player_slot &player, uint8_t reason);
+void webapi_chat(uint8_t kind, uint16_t from, const std::string &name, const std::string &text);
 // admin/page.cpp: the admin page (GET /)
 std::string admin_page();
 // admin/activity.cpp: what the admin page shows as history (log tail, chat, joins and leaves) and the net counters

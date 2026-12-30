@@ -85,6 +85,7 @@ void remove_player(player_slot &player, uint8_t reason) {
     map_style_player_left(gone);
     jobs_player_left(gone.nonce);
     plugins_player_left(gone, reason);
+    webapi_left(gone, reason);
     chat_player_left(gone);
 }
 // Tell `player` about everyone else (names + their cached accessories), and the time of day, weather, props and traffic.
@@ -133,6 +134,7 @@ static void admit(player_slot &player) {
         if (other.used && other.id != player.id) send_player_add(other.addr, player);
     if (!player.key_id.empty()) key_accepted(player);
     plugins_player_joined(player);
+    webapi_joined(player);
 }
 bool on_waiting_packet(const sockaddr_in &from, uint8_t *packet, int len) {
     size_t at = 0;
