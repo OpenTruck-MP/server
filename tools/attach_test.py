@@ -121,7 +121,7 @@ def main():
     tmp = tempfile.mkdtemp(prefix='ot_attach_')
     SERVER_LOG = os.path.join(tmp, 'server.log')
     log = open(SERVER_LOG, 'w')
-    srv = subprocess.Popen([EXE, '--config', 'off', '--auth', 'optional', '--prop-roles', 'all', '--port', str(PORT), '--layouts', tmp, '--name', 'attachtest'], stdout=log, stderr=log)
+    srv = subprocess.Popen([EXE, '--config', 'off', '--http', 'off', '--auth', 'optional', '--prop-roles', 'all', '--port', str(PORT), '--layouts', tmp, '--name', 'attachtest'], stdout=log, stderr=log)
     try:
         time.sleep(0.5)
         sign, light, cone = '/model/sign/a.pmd', '/model/props/street/roadwork_light.pmd', '/model/cone.pmd'

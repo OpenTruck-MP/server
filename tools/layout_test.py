@@ -17,7 +17,7 @@ PROP_FMT = '<I3d4fQQBB'
 
 
 def start():
-    return subprocess.Popen([EXE, '--config', 'off', '--auth', 'optional', '--prop-roles', 'all', '--port', str(PORT), '--layouts', DIR, '--name', 'layouttest'],
+    return subprocess.Popen([EXE, '--config', 'off', '--http', 'off', '--auth', 'optional', '--prop-roles', 'all', '--port', str(PORT), '--layouts', DIR, '--name', 'layouttest'],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
