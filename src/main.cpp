@@ -681,7 +681,8 @@ int main(int argc, char **argv) {
             FD_SET(conn.sock, conn.response_ready ? &writable : &readable);
             if (conn.sock > max_fd) max_fd = conn.sock;
         }
-        timeval wait = {0, 100000};
+        uint64_t before_wait = now_ms();  // sleep until a packet comes or the next tick is due
+        timeval wait = {0, before_wait < next_tick_ms ? (long)std::min<uint64_t>(next_tick_ms - before_wait, 100) * 1000 : 0};
         int ready = select(OT_NFDS(max_fd), &readable, &writable, NULL, &wait);
         if (ready <= 0) FD_ZERO(&readable);
         http_poll(readable);
@@ -702,7 +703,8 @@ int main(int argc, char **argv) {
         }
         uint64_t now = now_ms();
         if (now >= next_tick_ms) {
-            next_tick_ms = now + 100;
+            next_tick_ms += 100;  // from when it was due, not from now: 10 a second on average
+            if (next_tick_ms <= now) next_tick_ms = now + 100;  // the first one, or far behind: don't catch up in a burst
             for (auto &player : g_players) {
                 if (!player.used) continue;
                 if (now - player.last_receive_ms > timeout) {
