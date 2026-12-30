@@ -167,7 +167,9 @@ try:
         check(wait('https://example.com/ 200', 5), 'https works')
         check(wait("https://wrong.host.badssl.com/ the site's certificate isn't valid", 5), 'a wrong certificate is refused')
         check(wait('https://localtest.me/ localtest.me is a local address', 5), 'a public name for a local address is refused')
+    time.sleep(2)  # the plugin just used up its 60 a minute: one comes back every second
     seen.clear()
+    stopped = time.monotonic()
     if os.name == 'nt':
         srv.send_signal(signal.CTRL_BREAK_EVENT)
     else:
@@ -176,7 +178,10 @@ try:
         srv.wait(8)
     except subprocess.TimeoutExpired:
         pass
-    check(srv.poll() is not None and any(kind == 'DONE' for _, kind, _, _ in seen), 'the server waits for the last request when it stops')
+    late = [f'{kind} {path} after {at - stopped:.1f} s' for at, kind, path, _ in seen]
+    check(srv.poll() is not None and any(x.startswith('DONE') for x in late), 'the server waits for the last request when it stops')
+    if srv.poll() is None or len(late) != 2:
+        print(f'  exit code {srv.poll()} after {time.monotonic() - stopped:.1f} s, requests {late}, the log ends with', *text().splitlines()[-6:], sep='\n  ')
 finally:
     if srv.poll() is None:
         srv.kill()
