@@ -491,13 +491,13 @@ void on_join(const sockaddr_in &from, const uint8_t *body, int body_len) {
 }
 
 // Relay a client packet to everyone else with header.player rewritten to the sender's id (sender seq kept).
-void relay(player_slot &sender, uint8_t *packet, int len, uint64_t joined_since) {
+void relay(player_slot &sender, uint8_t *packet, int len, uint64_t joined_since, bool (*wanted)(const player_slot &, const player_slot &)) {
     otp::header header;
     memcpy(&header, packet, sizeof header);
     header.player = sender.id;
     memcpy(packet, &header, sizeof header);
     for (auto &other : g_players)
-        if (other.used && other.id != sender.id && other.joined_ms >= joined_since) {
+        if (other.used && other.id != sender.id && other.joined_ms >= joined_since && (!wanted || wanted(sender, other))) {
             send_raw(other.addr, packet, len);
             sender.packets_relayed++;
         }

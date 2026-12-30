@@ -53,6 +53,8 @@ name = @NAME@
 # hz = 20
 # Trucks that stand still are passed on less often. false = always all of it
 # slow-parked = false
+# Also trucks further apart than this many metres. 0 = always all of it
+# near = 3000
 
 # The admin page, false turns it off
 # http = "127.0.0.1:42880"

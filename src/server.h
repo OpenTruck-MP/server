@@ -53,7 +53,8 @@ struct player_slot {
     otp::state_drive drive{};
     float rpm = 0;
     passed_state passed{};  // the last one passed on to everyone (parked.cpp)
-    bool have_passed = false, parked = false;
+    bool have_passed = false, parked = false, have_far = false;
+    uint32_t far_time_ms = 0;  // time_ms of the last one that also went to players far away
     uint64_t changed_ms = 0;
     // player key (docs/04 "Player keys and roles")
     uint8_t challenge[otp::AUTH_CHALLENGE_SIZE] = {};
@@ -109,7 +110,8 @@ void send_world_time(const sockaddr_in &to);
 const char *addr_str(const sockaddr_in &addr);  // "ip:port", a ring of 4 results
 void remove_player(player_slot &player, uint8_t reason);
 void on_packet(const sockaddr_in &from, uint8_t *packet, int len);
-void relay(player_slot &sender, uint8_t *packet, int len, uint64_t joined_since = 0);  // to everyone else, or only who joined since then
+// To everyone else, or only who joined since then, or for whom wanted(sender, other) is true
+void relay(player_slot &sender, uint8_t *packet, int len, uint64_t joined_since = 0, bool (*wanted)(const player_slot &, const player_slot &) = nullptr);
 void relay_state(player_slot &sender, uint8_t *packet, int len);                       // parked.cpp: a STATE, less often while it stands still
 void world_time_set(double day_secs);    // seconds since midnight, now, for everyone
 bool world_time_set_rate(double rate);   // game seconds per real second; false = out of range
@@ -612,5 +614,6 @@ void on_join(const sockaddr_in &from, const uint8_t *body, int body_len);
 extern bool g_auth_required;  // --auth required|optional
 extern bool g_slow_parked;    // --slow-parked on|off (parked.cpp)
 extern int g_max_per_ip;      // --max-per-ip: sessions per IP address, waiting ones included (0 = no limit)
+extern int g_near_m;          // --near: trucks further apart hear from each other every 2 s. 0 = always the full rate
 bool on_waiting_packet(const sockaddr_in &from, uint8_t *packet, int len);  // false: not from a waiting player
 void waiting_tick();  // 100 ms: challenge again, time out

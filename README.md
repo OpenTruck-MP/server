@@ -85,6 +85,7 @@ python tools/secure_test.py
 python tools/recovery_test.py
 python tools/flood_test.py
 python tools/ping_test.py
+python tools/near_test.py
 python tools/info_test.py
 python tools/fuzz_accessories.py server
 python tools/zone_test.py
