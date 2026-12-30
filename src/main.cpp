@@ -147,6 +147,7 @@ static void server_cmd(const char *line, const char *by) {
     if (allowlist_cmd(line)) return;  // allow [<id or key> [name]] | disallow <id or key>
     if (webapi_cmd(line)) return;  // api | api add <name> <rights> | api remove <name>
     if (rules_cmd(line)) return;  // rules | rule <name> <value>
+    if (shared_bans_cmd(line)) return;  // banlist ...
     if (groups_cmd(line)) return;  // groups
     if (zones_cmd(line)) return;  // zones | zone add|remove|ghost|enter|leave ...
     if (weather_cmd(line)) return;  // weather [rain|clear [minutes]] | weather chance <0..1>
@@ -474,6 +475,7 @@ int main(int argc, char **argv) {
     companies_load(!opt.companies.empty() ? opt.companies
                    : exe_dir() + (g_game == games::ATS ? std::string("companies.txt") : std::string("companies_") + games::get(g_game).key + ".txt"));
     bans_load();
+    shared_bans_load();
     roles_load();
     allowlist_load();
     prop_models_load();
@@ -547,6 +549,7 @@ int main(int argc, char **argv) {
             }
             waiting_tick();
             bans_tick();
+            shared_bans_tick();
             roles_tick();
             allowlist_tick();
             prop_models_tick();

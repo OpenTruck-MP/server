@@ -326,6 +326,11 @@ bool ban_duration(const std::string &text, long long *secs);  // 30m | 12h | 7d 
 long long take_ban_duration(std::string *reason);  // a duration at the start of the reason is cut off; else BAN_DEFAULT
 const ban_entry *ban_match(const std::string &ip, const std::string &name, const std::string &key = "");
 bool key_id_ok(const std::string &key_id);
+// admin/shared_bans.cpp: ban lists on the web that this server follows (docs/04 "Shared ban lists")
+void shared_bans_load();
+void shared_bans_tick();
+const ban_entry *shared_ban_match(const std::string &key);  // id 0; good until the next call
+bool shared_bans_cmd(const char *line);                     // banlist ...; false = not ours
 player_slot *find_player(uint16_t id);
 void kick_player(player_slot &player, uint8_t kind, const std::string &reason);
 bool admin_kick(uint16_t id, const std::string &reason_in, std::string *err);
@@ -403,6 +408,7 @@ std::string plat_utf8_path(const std::string &path);        // plat.cpp: a path 
 void roles_load();
 void roles_tick();  // reads <layouts>\_roles_synced.txt again when it changed
 void send_roles(const sockaddr_in &to);
+bool key_has_role(const std::string &key);
 const char *role_of(const player_slot &player);  // "" = plain member
 void send_challenge(player_slot &player);
 bool key_proven(player_slot &player, const uint8_t *body, int body_len);  // a valid AUTH_PROOF: sets player.key_id

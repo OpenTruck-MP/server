@@ -203,6 +203,11 @@ static void broadcast_role(const player_slot &about) {
     for (auto &other : g_players)
         if (other.used) send_role(other.addr, about);
 }
+bool key_has_role(const std::string &key) {
+    player_slot anyone = {};
+    anyone.key_id = key;
+    return *role_of(anyone) != 0;
+}
 const char *role_of(const player_slot &player) {
     const role_member *member = member_of(player);
     const role_def *role = member ? known_role(member->role) : nullptr;

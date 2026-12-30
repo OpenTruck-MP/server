@@ -151,7 +151,7 @@ const ban_entry *ban_match(const std::string &ip, const std::string &name, const
             (!ban.key.empty() && ban.key == key))
             return &ban;
     }
-    return nullptr;
+    return shared_ban_match(key);
 }
 void bans_tick() {
     static long long s_checked;
