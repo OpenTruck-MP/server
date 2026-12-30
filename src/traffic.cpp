@@ -28,7 +28,7 @@ bool g_traffic_auto;
 // A plugin that took over the per-player traffic policy (ot.traffic.takeOver, docs/18): the native auto rule stops and
 // each player's traffic_mode is whatever the plugin set (TM_OFF until it says otherwise). "" = native.
 std::string g_traffic_plugin;
-static bool per_player_traffic() { return g_traffic_auto || !g_traffic_plugin.empty(); }
+bool per_player_traffic() { return g_traffic_auto || !g_traffic_plugin.empty(); }
 constexpr double TRAFFIC_NEAR = 1500, TRAFFIC_FAR = 2000;  // metres on the ground (x/z): off under NEAR, local again over FAR
 void send_traffic_owner(const player_slot &player) {
     uint8_t body[7];

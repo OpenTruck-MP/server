@@ -108,7 +108,7 @@ def info(port):
     p = Peer('x', port)
     p.send(INFO_REQ, struct.pack('<I', 5))
     p.pump(lambda: p.info)
-    return p.info[9 + p.info[8]:] if p.info else None
+    return p.info[9 + p.info[8]:][:2] if p.info else None  # game, flags
 
 
 servers = [start(PORT, '--password', PASSWORD), start(OPEN_PORT)]

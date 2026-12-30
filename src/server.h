@@ -139,6 +139,7 @@ extern uint16_t g_traffic_owner;
 extern std::map<uint64_t, std::vector<uint8_t>> g_traffic_creates;  // key: player << 32 | car
 extern uint64_t g_traffic_states_relayed;
 extern uint8_t g_traffic_mode;  // --traffic
+bool per_player_traffic();      // --traffic auto, or a plugin decides
 extern uint8_t g_remote_mode;   // --remote
 extern uint16_t g_state_hz;     // --hz / `hz <n>`: clients' STATE send rate
 extern bool g_traffic_auto;
@@ -279,6 +280,11 @@ const ban_entry *admin_ban(uint16_t id, std::string ip, std::string name, const 
 bool admin_unban(uint32_t id);
 int admin_update(const std::string &target, const std::string &build, std::string *err);
 
+// ---- info.cpp: INFO, for the server list ----
+bool info_set_description(const char *text);  // --description; false = too long or more than a line
+bool info_set_mode(const char *name);         // --mode; false = unknown
+void on_info_req(const sockaddr_in &from, const uint8_t *body, int body_len);
+
 // ---- admin/password.cpp: the server password (docs/04 "Server password") ----
 bool password_set(const std::string &text);  // --password; false = not 1..64 plain ASCII characters
 bool password_on();
@@ -389,6 +395,7 @@ struct plugin_info {  // for the admin page
 };
 std::vector<plugin_info> plugins_info();
 // plugins/bundle.cpp: client plugins. The manifest goes out on join and every 5 s (once any client plugin ever existed).
+bool client_plugins_on();  // some plugin has a client part
 void send_client_plugins(const sockaddr_in &to);
 void on_plugin_get(player_slot &sender, const uint8_t *body, int body_len);
 // plugins/api_net.cpp: PLUGIN_MSG / PLUGIN_ACK from a client plugin (ot.net, docs/18 "Plugin messages")

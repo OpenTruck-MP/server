@@ -72,6 +72,7 @@ python tools/layout_test.py
 python tools/attach_test.py
 python tools/guard_test.py
 python tools/password_test.py
+python tools/info_test.py
 python tools/fuzz_accessories.py server
 python tools/zone_test.py
 python tools/store_test.py

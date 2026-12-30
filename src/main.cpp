@@ -275,25 +275,6 @@ static void poll_server_cmds() {
     fclose(in);
 }
 
-// INFO_REQ from anyone (joined or not, e.g. a launcher's server list): name, player count, protocol.
-static void on_info_req(const sockaddr_in &from, const uint8_t *body, int body_len) {
-    if (body_len < (int)sizeof(otp::info_req_body)) return;
-    otp::info_req_body request;
-    memcpy(&request, body, sizeof request);
-    int online = 0;
-    for (auto &player : g_players) online += player.used;
-    size_t name_len = strlen(g_server_name);
-    if (name_len > otp::MAX_SERVER_NAME) name_len = otp::MAX_SERVER_NAME;
-    uint8_t reply[sizeof(otp::info_body) + otp::MAX_SERVER_NAME + 2];
-    otp::info_body info = {request.token, otp::VERSION, (uint8_t)online, (uint8_t)g_players.size(), (uint8_t)name_len};
-    memcpy(reply, &info, sizeof info);
-    memcpy(reply + sizeof info, g_server_name, name_len);
-    reply[sizeof info + name_len] = g_game;
-    reply[sizeof info + name_len + 1] = password_on() ? otp::IF_PASSWORD : 0;
-    send_msg(from, otp::INFO, 0, reply, (int)(sizeof info + name_len + 2));
-    if (g_verbose) log_line("info request from %s", addr_str(from));
-}
-
 // Every number in a STATE that places a truck or trailer. The caller checked that a flagged trailer pose fits.
 static bool state_finite(const otp::state_body &state, const uint8_t *body) {
     bool finite = isfinite(state.speed) && isfinite(state.steer) && isfinite(state.rpm);
@@ -527,6 +508,18 @@ int main(int argc, char **argv) {
             }
         }
         else if (!strcmp(argv[i], "--password-key") && i + 2 < argc) return password_key_print(argv[i + 1], argv[i + 2]);  // for the tests
+        else if (!strcmp(argv[i], "--description") && i + 1 < argc) {
+            if (!info_set_description(argv[++i])) {
+                printf("bad --description (one line, up to %d bytes)\n", otp::MAX_DESCRIPTION);
+                return 2;
+            }
+        }
+        else if (!strcmp(argv[i], "--mode") && i + 1 < argc) {
+            if (!info_set_mode(argv[++i])) {
+                printf("bad --mode (none|freeroam|convoy|company|roleplay)\n");
+                return 2;
+            }
+        }
         else if (!strcmp(argv[i], "--max-per-ip") && i + 1 < argc) g_max_per_ip = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--prop-roles") && i + 1 < argc) g_prop_roles = argv[++i];
         else if (!strcmp(argv[i], "--handover") && i + 1 < argc) {
@@ -558,7 +551,8 @@ int main(int argc, char **argv) {
         else {
             printf("usage: opentruck_server [--bind 127.0.0.1] [--port %u] [--max 32] [--timeout %u] [--name \"text\"]\n"
                    "                        [--time HH:MM] [--rate 20] [--weather clear|rain] [--rain-chance 0.3] [--traffic off|local|shared|auto] [--handover on|off] [--remote rv|clone|client]\n"
-                   "                        [--layouts dir] [--verbose]\n"
+                   "                        [--description \"text\"] [--mode none|freeroam|convoy|company|roleplay] [--layouts dir] [--verbose]\n"
+                   "  --description, --mode: for the server list. What else it shows (password, traffic, plugins) comes from the server\n"
                    "  --layouts: prop layout folder (default: layouts next to the exe; _autosave.props is reloaded at start)\n"
                    "  --time: start the shared time of day (default: adopt the first player's clock); --rate: game s per real s\n"
                    "          (default 20 = the game on open roads, 3 = in cities; live: `rate <n>` in server_cmd.txt)\n"

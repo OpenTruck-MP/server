@@ -488,6 +488,11 @@ def query_info(host, port, timeout=2.0):
             ms = (time.monotonic() - t0) * 1000
             print(f'{host}:{port}: "{name}", {players}/{mx} players, protocol {proto}'
                   f'{"" if proto == VERSION else " (not ours)"}, {ms:.0f} ms')
+            more = data[HDR.size + INFO_B.size + nl:]  # game, flags, mode, description (docs/04 "Server list")
+            if len(more) >= 4:
+                tags = [tag for bit, tag in ((1, 'password'), (2, 'allowlist'), (4, 'traffic'), (8, 'plugins')) if more[1] & bit]
+                mode = ('none', 'freeroam', 'convoy', 'company', 'roleplay')[more[2]] if more[2] < 5 else more[2]
+                print(f'  mode {mode}, tags: {", ".join(tags) or "none"}, "{more[4:4 + more[3]].decode("utf-8", "replace")}"')
             return 0
     except socket.timeout:
         print(f'{host}:{port}: no answer within {timeout:.0f} s')

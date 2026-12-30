@@ -184,6 +184,7 @@ void plugin_host::bundles_rebuild(const std::vector<plugin *> &running) {
             if (player.used) send_client_plugins(player.addr);
 }
 
+bool client_plugins_on() { return !g_bundles.empty(); }
 void send_client_plugins(const sockaddr_in &to) {
     if (g_ever && !g_manifest.empty()) send_msg(to, otp::PLUGIN_MANIFEST, 0, g_manifest.data(), (int)g_manifest.size());
 }
