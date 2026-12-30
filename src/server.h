@@ -190,6 +190,7 @@ bool map_style_get(uint16_t id, bool *hidden, bool *has_color, uint32_t *rgb);  
 bool map_style_set_hidden(const player_slot &player, bool hidden, const std::string &plugin);  // false: list full
 bool map_style_set_color(const player_slot &player, bool has_color, uint32_t rgb, const std::string &plugin);
 void map_style_release(const std::string &plugin);  // plugin unloaded: its styles go
+void map_style_tick();
 void map_style_player_left(const player_slot &player);
 
 // ---- raycast.cpp: ground rays cast by the nearest player's game, for plugins (docs/18 "Raycast") ----

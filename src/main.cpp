@@ -562,6 +562,7 @@ int main(int argc, char **argv) {
                     send_challenge(player);  // UDP: until a proof
             }
             waiting_tick();
+            map_style_tick();
             secure_tick();
             pings_tick();
             bans_tick();

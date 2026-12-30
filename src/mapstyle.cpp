@@ -14,25 +14,32 @@ struct map_style {
 };
 static std::vector<map_style> g_styles;  // only non-default players
 
-void send_map_style(const sockaddr_in &to) {
+static void send_styles(const sockaddr_in &to, uint8_t type, size_t first) {
     uint8_t body[1 + sizeof(otp::map_style_entry) * otp::SEND_MAP_STYLES];
-    int count = (int)std::min<size_t>(g_styles.size(), otp::SEND_MAP_STYLES);
+    int count = (int)std::min<size_t>(g_styles.size() - first, otp::SEND_MAP_STYLES);
     body[0] = (uint8_t)count;
     for (int i = 0; i < count; i++) {
-        const map_style &style = g_styles[i];
+        const map_style &style = g_styles[first + i];
         otp::map_style_entry entry = {style.player,
                                       (uint8_t)((style.hidden ? otp::MS_HIDDEN : 0) | (style.has_color ? otp::MS_COLOR : 0)),
                                       {(uint8_t)(style.rgb >> 16), (uint8_t)(style.rgb >> 8), (uint8_t)style.rgb}};
         memcpy(body + 1 + i * sizeof entry, &entry, sizeof entry);
     }
-    send_msg(to, otp::MAP_STYLE, 0, body, 1 + count * (int)sizeof(otp::map_style_entry));
+    send_msg(to, type, 0, body, 1 + count * (int)sizeof(otp::map_style_entry));
+}
+void send_map_style(const sockaddr_in &to) {
+    send_styles(to, otp::MAP_STYLE, 0);
+    if (g_styles.size() >= (size_t)otp::SEND_MAP_STYLES) send_styles(to, otp::MAP_STYLE_MORE, otp::SEND_MAP_STYLES);
 }
 static bool g_ever;  // a style was set at some point: keep sending (an empty list clears the clients' copies)
 void send_map_style_maybe(const sockaddr_in &to) {  // on join and every 5 s
     if (g_ever) send_map_style(to);
 }
-static void broadcast() {
-    g_ever = true;
+static bool g_changed;  // a plugin may colour everybody at once, that's one list and not one per player
+static void broadcast() { g_ever = g_changed = true; }
+void map_style_tick() {  // 100 ms
+    if (!g_changed) return;
+    g_changed = false;
     for (auto &player : g_players)
         if (player.used) send_map_style(player.addr);
 }
@@ -60,7 +67,7 @@ static bool set(const player_slot &player, const std::string &plugin, const bool
     map_style *style = find(player.id);
     if (!style) {
         if ((hidden && !*hidden) || (has_color && !*has_color)) return true;  // already default
-        if (g_styles.size() >= (size_t)otp::SEND_MAP_STYLES) return false;
+        if (g_styles.size() >= 2 * (size_t)otp::SEND_MAP_STYLES) return false;
         g_styles.push_back({player.id, false, false, 0, plugin});
         style = &g_styles.back();
     }
