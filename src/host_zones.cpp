@@ -1,5 +1,6 @@
-// Zones the host makes without a plugin (docs/04 "Host zones"): <layouts>\_zones.txt, one circle per line:
+// Zones the host makes without a plugin (docs/04 "Host zones"): <layouts>\_zones.txt, one per line:
 //   <name> <x> <z> <radius> [ghost] [map] [| text when someone drives in [| text when they drive out]]
+//   <name> corners <x> <z> <x> <z> <x> <z> ... [ghost] [map] [| ...]
 // In a `ghost` zone players drive through each other (ghost.cpp), a `map` zone is on the public map (mapfeed.cpp), the texts go to
 // that player's chat. Changed by hand (it's read
 // again), with the `zone` command, or in the game with /zone by roles that may server.zones. Plugins have their own zones
@@ -7,10 +8,9 @@
 #include <math.h>
 
 #include "list_file.h"
-#include "zone_shape.h"
 
 static const char *const STAFF = "server.zones";
-constexpr size_t MAX_ZONES = 200, MAX_NAME = 24;
+constexpr size_t MAX_ZONES = 200, MAX_NAME = 24, MAX_CORNERS = 24;  // the map site takes 128 KB in all
 constexpr double MIN_RADIUS = 10, MAX_RADIUS = 100000, MAX_COORD = 1e7;
 constexpr uint64_t SAY_AGAIN_MS = 30000;    // the same text to the same player: driving in circles on the edge isn't spam
 
@@ -26,6 +26,7 @@ struct zone {
 bool g_zones_on_map = false;  // --zones-on-map: what a new zone starts with
 static list_file g_file = {"_zones.txt"};
 static std::vector<zone> g_zones;
+static std::map<std::string, std::vector<map_spot>> g_started;  // zones that don't have enough corners yet, by name
 
 static bool number(const std::string &text, double *out) {
     char *end = nullptr;
@@ -53,17 +54,25 @@ static bool name_ok(const std::string &name) {
 static const char *check(const host_zone_info &z) {  // nullptr = fine
     if (!name_ok(z.name)) return "the name can have up to 24 letters, digits, _ and -";
     if (fabs(z.x) > MAX_COORD || fabs(z.z) > MAX_COORD) return "that position isn't on the map";
+    if (!z.corners.empty() && !(z.r >= MIN_RADIUS && z.r <= MAX_RADIUS)) return z.r < MIN_RADIUS ? "the corners are too close together" : "it's too big";
     if (!(z.r >= MIN_RADIUS && z.r <= MAX_RADIUS)) return "the radius has to be 10 to 100000 metres";
     return nullptr;
 }
 static const char *parse(const std::string &line, host_zone_info *z) {
     size_t bar = line.find('|'), bar2 = bar == std::string::npos ? bar : line.find('|', bar + 1);
     std::vector<std::string> words = split(line.substr(0, bar));
-    if (words.size() < 4 || !number(words[1], &z->x) || !number(words[2], &z->z) || !number(words[3], &z->r)) return "it needs a name, x, z and a radius";
+    size_t rest = 4;
+    if (words.size() > 1 && lower(words[1]) == "corners") {
+        std::vector<map_spot> corners;
+        map_spot at;
+        for (rest = 2; rest + 1 < words.size() && number(words[rest], &at.x) && number(words[rest + 1], &at.z); rest += 2) corners.push_back(at);
+        if (corners.size() < 3 || corners.size() > MAX_CORNERS) return "it needs 3 to 24 corners, each an x and a z";
+        if (!z->set_corners(std::move(corners))) return "its corners are in one line or not in order";
+    } else if (words.size() < 4 || !number(words[1], &z->x) || !number(words[2], &z->z) || !number(words[3], &z->r)) return "it needs a name, x, z and a radius";
     z->name = lower(words[0]);
-    for (size_t i = 4; i < words.size(); i++) {
+    for (size_t i = rest; i < words.size(); i++) {
         std::string word = lower(words[i]);
-        if (word != "ghost" && word != "map") return "only `ghost` and `map` can follow the radius, texts go after a |";
+        if (word != "ghost" && word != "map") return "only `ghost` and `map` can follow the position, texts go after a |";
         (word == "ghost" ? z->ghost : z->map) = true;
     }
     if (bar != std::string::npos) z->enter = chat_clean(line.substr(bar + 1, bar2 == std::string::npos ? bar2 : bar2 - bar - 1));
@@ -71,9 +80,19 @@ static const char *parse(const std::string &line, host_zone_info *z) {
     return check(*z);
 }
 static std::string to_line(const host_zone_info &z) {
-    char head[160];
-    snprintf(head, sizeof head, "%s %.1f %.1f %.10g%s%s", z.name.c_str(), z.x, z.z, z.r, z.ghost ? " ghost" : "", z.map ? " map" : "");
-    return head + (z.enter.empty() && z.leave.empty() ? "" : " | " + z.enter) + (z.leave.empty() ? "" : " | " + z.leave);
+    char part[96];
+    std::string head = z.name;
+    if (z.corners.empty()) {
+        snprintf(part, sizeof part, " %.1f %.1f %.10g", z.x, z.z, z.r);
+        head += part;
+    } else {
+        head += " corners";
+        for (const map_spot &c : z.corners) {
+            snprintf(part, sizeof part, " %.1f %.1f", c.x, c.z);
+            head += part;
+        }
+    }
+    return head + (z.ghost ? " ghost" : "") + (z.map ? " map" : "") + (z.enter.empty() && z.leave.empty() ? "" : " | " + z.enter) + (z.leave.empty() ? "" : " | " + z.leave);
 }
 static zone *find(const std::string &name) {
     for (auto &z : g_zones)
@@ -108,7 +127,7 @@ void host_zones_load() {
 // Replaces one line of the file (0 = a new one at the end), "" takes it out. The rest stays as the host wrote it.
 static bool save_line(int line_no, const std::string &line, std::string *err) {
     std::string text = g_file.text, nl = text.find("\r\n") != std::string::npos ? "\r\n" : "\n";
-    if (text.empty()) text = "# <name> <x> <z> <radius> [ghost] [map] [| text when someone drives in [| text when they drive out]]\n";
+    if (text.empty()) text = "# <name> <x> <z> <radius>, or <name> corners <x> <z> <x> <z> <x> <z> ... Then [ghost] [map] [| text when someone drives in [| text when they drive out]]\n";
     size_t at = 0, end = text.size();
     if (line_no) {
         for (int i = 1; i < line_no; i++) at = text.find('\n', at) + 1;
@@ -138,14 +157,52 @@ static bool save_line(int line_no, const std::string &line, std::string *err) {
 }
 
 static std::string describe(const host_zone_info &z) {
-    char text[160];
-    snprintf(text, sizeof text, "%s: %.0f m around %.0f, %.0f%s%s", z.name.c_str(), z.r, z.x, z.z, z.ghost ? ", ghost" : "", z.map ? ", on the public map" : "");
+    char text[160], size[32];
+    if (z.corners.empty()) snprintf(size, sizeof size, "%.0f m", z.r);
+    else snprintf(size, sizeof size, "%zu corners", z.corners.size());
+    snprintf(text, sizeof text, "%s: %s around %.0f, %.0f%s%s", z.name.c_str(), size, z.x, z.z, z.ghost ? ", ghost" : "", z.map ? ", on the public map" : "");
     return text;
+}
+// `zone corner`: puts a corner at the end, or takes the last one off. The zone is saved from the third one on.
+static std::string corner(const std::string &name, const map_spot *at) {  // null = undo
+    zone *z = find(name);
+    if (z && z->info.corners.empty()) return name + " is a circle, use another name or remove it first";
+    host_zone_info made;
+    if (z) made = z->info;
+    else made.name = name, made.map = g_zones_on_map;
+    auto started = g_started.find(name);
+    std::vector<map_spot> corners = z ? z->info.corners : started != g_started.end() ? started->second : std::vector<map_spot>();
+    std::string err;
+    if (!at) {
+        if (corners.empty()) return "no zone " + name;
+        if (z && corners.size() == 3) return "a zone needs 3 corners, zone remove " + name + " takes it away";
+        corners.pop_back();
+    } else {
+        if (!name_ok(name)) return "the name can have up to 24 letters, digits, _ and -";
+        if (fabs(at->x) > MAX_COORD || fabs(at->z) > MAX_COORD) return "that position isn't on the map";
+        if (corners.size() >= MAX_CORNERS) return "24 corners is the most";
+        if (!corners.empty() && hypot(at->x - corners.back().x, at->z - corners.back().z) < 1) return "that's where the last corner is, drive to the next one";
+        corners.push_back(*at);
+    }
+    const char *why = made.set_corners(corners) ? check(made) : "the corners are in one line";
+    if (why && z) return std::string("that doesn't work, ") + why;
+    if (why) {
+        if (started == g_started.end() && g_started.size() >= MAX_ZONES) return "too many zones without enough corners";
+        if (corners.empty()) g_started.erase(name);
+        else g_started[name] = corners;
+        if (corners.size() < 3) return name + " has " + std::to_string(corners.size()) + (corners.size() == 1 ? " corner" : " corners") + ", it needs 3";
+        return name + " has " + std::to_string(corners.size()) + " corners, but " + why + ". Add another one";
+    }
+    if (!z && g_zones.size() >= MAX_ZONES) return "200 zones is the most";
+    if (!save_line(z ? z->line_no : 0, to_line(made), &err)) return err;
+    g_started.erase(name);
+    return (z ? "changed " : "added ") + describe(made) + (made.tangled() ? ". Its edges cross, go around it in order" : "");
 }
 // What follows `zone`. `me` = who wrote it in the game, null on the console. Returns the answer.
 static std::string edit(const std::string &args, const player_slot *me) {
-    std::string usage = me ? "Usage: /zone add <name> <radius> (where you are), /zone remove <name>, /zone ghost|map <name> on|off, /zone enter|leave <name> <text>"
-                           : "usage: zones | zone add <name> <radius> <player id> | zone add <name> <radius> <x> <z> | zone remove <name> | "
+    std::string usage = me ? "Usage: /zone add <name> <radius> (where you are), /zone corner <name> (one where you are), /zone corner <name> undo, /zone remove <name>, /zone ghost|map <name> on|off, /zone enter|leave <name> <text>"
+                           : "usage: zones | zone add <name> <radius> <player id> | zone add <name> <radius> <x> <z> | zone corner <name> <player id> | "
+                             "zone corner <name> <x> <z> | zone corner <name> undo | zone remove <name> | "
                              "zone ghost|map <name> on|off | zone enter|leave <name> [text]";
     std::vector<std::string> words = split(args);
     if (words.size() < 2) return usage;
@@ -158,6 +215,22 @@ static std::string edit(const std::string &args, const player_slot *me) {
         use();
     }
     zone *z = find(name);
+    if (verb == "corner") {
+        map_spot at;
+        double id = 0;
+        if (words.size() == 3 && lower(words[2]) == "undo") return corner(name, nullptr);
+        if (words.size() == 4) return number(words[2], &at.x) && number(words[3], &at.z) ? corner(name, &at) : usage;
+        const player_slot *who = me;
+        if (words.size() == 3) {
+            if (!number(words[2], &id) || !(id >= 1 && id <= 0xffff)) return usage;
+            who = find_player((uint16_t)id);
+            if (!who) return "no player with this id";
+        }
+        if (words.size() > 3 || !who) return usage;
+        if (!who->have_state) return "the server doesn't know where that truck is yet";
+        at = {who->pos[0], who->pos[2]};
+        return corner(name, &at);
+    }
     if (verb == "add") {
         host_zone_info made;
         made.name = name;
@@ -177,13 +250,13 @@ static std::string edit(const std::string &args, const player_slot *me) {
             if (!at->have_state) return "the server doesn't know where that truck is yet";
             made.x = at->pos[0], made.z = at->pos[2];
         }
-        if (z) return "there is a zone " + name + " already";
+        if (z || g_started.count(name)) return "there is a zone " + name + " already";
         if (const char *why = check(made)) return why;
         if (g_zones.size() >= MAX_ZONES) return "200 zones is the most";
         return save_line(0, to_line(made), &err) ? "added " + describe(made) : err;
     }
     if (verb != "remove" && verb != "ghost" && verb != "map" && verb != "enter" && verb != "leave") return usage;
-    if (!z) return "no zone " + name;
+    if (!z) return verb == "remove" && g_started.erase(name) ? "removed " + name : "no zone " + name;
     if (verb == "remove") {
         if (words.size() != 2) return usage;
         return save_line(z->line_no, "", &err) ? "removed " + name : err;
@@ -242,6 +315,13 @@ std::vector<host_zone_info> host_zones() {
     return out;
 }
 
+std::string zone_corners_json(const zone_shape &shape) {  // [x,z,x,z,...], [] = a circle
+    std::string json = "[";
+    for (const map_spot &c : shape.corners)
+        json += (json.size() > 1 ? "," : "") + std::to_string(llround(c.x)) + "," + std::to_string(llround(c.z));
+    return json + "]";
+}
+
 void host_zones_tick() {
     if (g_file.changed()) {
         use();
@@ -255,8 +335,7 @@ void host_zones_tick() {
             if (!player.used || !player.have_state) continue;
             auto was = z.visits.find(player.nonce);
             visit v = was == z.visits.end() ? visit() : was->second;
-            double distance = hypot(player.pos[0] - z.info.x, player.pos[2] - z.info.z);
-            bool in = distance <= z.info.r + (v.in ? ZONE_EXIT_MARGIN : 0);
+            bool in = z.info.holds({player.pos[0], player.pos[2]}, v.in ? ZONE_EXIT_MARGIN : 0);
             if (in != v.in) {
                 uint64_t &said = in ? v.entered_said : v.left_said;
                 const std::string &text = in ? z.info.enter : z.info.leave;

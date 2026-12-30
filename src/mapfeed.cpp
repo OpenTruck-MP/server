@@ -104,7 +104,8 @@ static std::string body_json() {
         for (auto &z : host_zones())
             if (z.map)
                 zones += (zones.empty() ? "" : ",") + std::string("{\"name\":") + json_str(z.name) + ",\"x\":" + json_int(llround(z.x)) + ",\"z\":" +
-                         json_int(llround(z.z)) + ",\"r\":" + json_int(llround(z.r)) + ",\"ghost\":" + json_bool(z.ghost) + "}";
+                         json_int(llround(z.z)) + ",\"r\":" + json_int(llround(z.r)) + ",\"ghost\":" + json_bool(z.ghost) +
+                         (z.corners.empty() ? "" : ",\"corners\":" + zone_corners_json(z)) + "}";
     return "{\"name\":" + json_str(chat_clean(g_server_name)) + ",\"game\":" + json_str(games::get(g_game).key) +
            ",\"online\":" + json_int(online) + ",\"max\":" + json_int((long long)g_players.size()) +
            ",\"locked\":" + json_bool(password_on() || g_allowlist_on) + ",\"players\":[" + players + "],\"zones\":[" + zones + "]}";

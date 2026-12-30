@@ -16,6 +16,11 @@ inline double line_distance(const map_spot &a, const map_spot &b, const map_spot
     return hypot(p.x - (a.x + ex * t), p.z - (a.z + ez * t));
 }
 
+inline bool lines_cross(const map_spot &a, const map_spot &b, const map_spot &c, const map_spot &d) {  // a-b and c-d
+    auto side = [](const map_spot &p, const map_spot &q, const map_spot &s) { return (q.x - p.x) * (s.z - p.z) - (q.z - p.z) * (s.x - p.x) > 0; };
+    return side(a, b, c) != side(a, b, d) && side(c, d, a) != side(c, d, b);
+}
+
 struct zone_shape {
     double x = 0, z = 0, r = 0;     // the circle. With corners: one that goes around all of them
     std::vector<map_spot> corners;  // empty = it's a circle
@@ -50,9 +55,15 @@ struct zone_shape {
     bool crossed(const map_spot &a, const map_spot &b) const {
         if (line_distance(a, b, {x, z}) > r) return false;
         if (corners.empty()) return true;
-        auto side = [](const map_spot &p, const map_spot &q, const map_spot &s) { return (q.x - p.x) * (s.z - p.z) - (q.z - p.z) * (s.x - p.x) > 0; };
         for (size_t i = 0, j = corners.size() - 1; i < corners.size(); j = i++)
-            if (side(a, b, corners[i]) != side(a, b, corners[j]) && side(corners[i], corners[j], a) != side(corners[i], corners[j], b)) return true;
+            if (lines_cross(a, b, corners[i], corners[j])) return true;
+        return false;
+    }
+    bool tangled() const {  // its own lines cross: the corners aren't in order
+        size_t n = corners.size();
+        for (size_t i = 0; i < n; i++)
+            for (size_t j = i + 2; j < n; j++)
+                if ((j + 1) % n != i && lines_cross(corners[i], corners[i + 1], corners[j], corners[(j + 1) % n])) return true;
         return false;
     }
 };

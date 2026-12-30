@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Offline test of the host's own zones (docs/04 "Host zones", src/host_zones.cpp): the file, the `zone` command, /zone, the texts
-and who is a ghost. Stdlib only, starts its own server (about 35 s).
+and who is a ghost. Stdlib only, starts its own server (about 55 s).
 
   python tools/host_zone_test.py [path to opentruck_server.exe]
 """
@@ -43,7 +43,7 @@ class Player:
     def __init__(self, name, x):
         self.s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.s.setblocking(False)
-        self.name, self.x, self.flags, self.id, self.seq, self.cid = name, x, 0, 0, 0, 0
+        self.name, self.x, self.z, self.flags, self.id, self.seq, self.cid = name, x, 0, 0, 0, 0, 0
         self.said, self.mids, self.ghosts = [], set(), None  # ghosts: None = never heard, False = their own rule, else a set of names
         self.send(JOIN, struct.pack('<IHB', random.getrandbits(32) | 1, 1, len(name)) + name.encode())
         players.append(self)
@@ -70,7 +70,7 @@ class Player:
                     self.mids.add(mid)
                     self.said.append(body[18 + name + role:18 + name + role + text].decode())
         if self.id:
-            self.send(STATE, STATE_B.pack(int(time.monotonic() * 1000) & 0xffffffff, self.flags, self.x, 5, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 600, 7))
+            self.send(STATE, STATE_B.pack(int(time.monotonic() * 1000) & 0xffffffff, self.flags, self.x, 5, self.z, 1, 0, 0, 0, 0, 0, 0, 0, 0, 600, 7))
 
     def chat(self, text):
         self.cid += 1
@@ -103,14 +103,14 @@ def console(line):
 players = []
 with open(zones, 'w', newline='') as f:
     f.write('# my zones\r\nDepot 0 0 100 ghost | Slow down, busy depot | Drive safe\r\nbad 1 2\r\ndepot 5 5 50\r\nsmall 0 0 3\r\n'
-            'typo 0 0 50 gohst\r\nport 1000 0 50 | Welcome to the port # not this\r\n')
+            'typo 0 0 50 gohst\r\nflat corners 0 0 50 0 100 0\r\ntwo corners 0 0 50 0 ghost\r\nport 1000 0 50 | Welcome to the port # not this\r\n')
 with open(log, 'w') as out:
     srv = subprocess.Popen([EXE, '--config', 'off', '--port', str(PORT), '--http', f'127.0.0.1:{HTTP}', '--admin-token', 'test', '--auth', 'optional',
                             '--plugins', os.path.join(tmp, 'plugins'), '--layouts', tmp, '--cmd', cmd], stdout=out, stderr=subprocess.STDOUT)
 try:
     time.sleep(0.7)
     text = read(log)
-    check('zones: 2 from' in text and all(f'zones: line {n} ignored' in text for n in (3, 4, 5, 6)), 'good lines are used, the four bad ones are named')
+    check('zones: 2 from' in text and all(f'zones: line {n} ignored' in text for n in (3, 4, 5, 6, 7, 8)), 'good lines are used, the six bad ones are named')
     ann, bo = Player('ann', 300), Player('bo', 500)
     run(0.8)
     check(ann.id and bo.id and not ann.new() and ann.ghosts is None, 'outside: no text, no ghost list')
@@ -170,6 +170,39 @@ try:
     check(ann.new() == ['Added mine: 40 m around 3000, 0'], '/zone add where they are, with server.zones')
     ann.chat('/zone remove mine')
     check(ann.new() == ['Removed mine'] and 'mine' not in read(zones), '/zone remove')
+
+    said = []
+    for ann.x, ann.z in ((4000, 0), (4100, 0), (4100, 50)):
+        run(1.6)  # chat drops the same line within 3 s
+        ann.chat('/zone corner lot')
+        said += ann.new()
+    check(said == ['Lot has 1 corner, it needs 3', 'Lot has 2 corners, it needs 3', 'Added lot: 3 corners around 4050, 25'], '/zone corner at three places makes a zone', said)
+    for more in ('4050 50', '4050 100', '4000 101', 'undo', '4000 100'):  # an L, without x > 4050, z > 50
+        console('zone corner lot ' + more)
+    check('lot corners 4000.0 0.0 4100.0 0.0 4100.0 50.0 4050.0 50.0 4050.0 100.0 4000.0 100.0\r\n' in read(zones), 'more corners, and undo takes the last one off', read(zones))
+    console('zone ghost lot on')
+    console('zone enter lot The lot')
+    ann.x, ann.z = 4075, 75
+    run(0.4)
+    ann.new()
+    check(ann.ghosts == {'bo'}, 'the part that is cut out is outside', ann.ghosts)
+    ann.x = 4040
+    run(0.4)
+    check(ann.ghosts == {'ann', 'bo'} and ann.new() == ['The lot'], 'inside: ghost and text', ann.ghosts)
+    api = {z['name']: z for z in json.load(urllib.request.urlopen(ask, timeout=3))}
+    check(api['lot']['corners'] == [4000, 0, 4100, 0, 4100, 50, 4050, 50, 4050, 100, 4000, 100] and api['depot']['corners'] == [], 'the admin page gets the corners', api['lot'])
+    for line, want in (('zone corner yard 1 2', 'yard is a circle'), ('zone corner lot 4000 100.5', 'where the last corner is'), ('zone corner lot', 'usage'), ('zone corner lot 99', 'no player with this id'),
+                       ('zone corner nope undo', 'no zone nope'), ('zone corner a.b 1 2', 'the name can have'), ('zone corner lot 4080 -50', 'Its edges cross'), ('zone corner lot undo', 'changed lot: 6 corners')):
+        out = console(line)
+        check(want in out, f'corners: {line}', out)
+    out = console('zone corner row 0 9000') + console('zone corner row 50 9000') + console('zone corner row 100 9000')
+    check('in one line. Add another one' in out and 'row' not in read(zones), 'three in one line are kept, but not a zone yet', out)
+    out = console('zone corner row 100 9050')
+    check('added row: 4 corners' in out, 'the fourth makes it one', out)
+    console('zone corner gone 1 1')
+    check('removed gone' in console('zone remove gone') and 'removed lot' in console('zone remove lot'), 'both kinds can be removed')
+    ann.x, ann.z = 3000, 0
+    run(0.3)
 
     ann.chat('/mine')
     check(ann.ghosts == {'bo'} and '[hostzone] mine false' in read(log), 'a plugin takes over ghosts: who is in the zone still is one', ann.ghosts)

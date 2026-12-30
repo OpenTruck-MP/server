@@ -77,7 +77,7 @@ try:
     for port in (43180, 43184):
         os.makedirs(os.path.join(tmp, str(port)))
         with open(os.path.join(tmp, str(port), '_zones.txt'), 'w') as f:
-            f.write('yard 100.4 -200.6 80 ghost map | Slow down\nsecret 5000 6000 70 ghost\n')
+            f.write('yard 100.4 -200.6 80 ghost map | Slow down\nsecret 5000 6000 70 ghost\nlot corners 0 0 100 0 100 -60.4 map\n')
     start(43180, '--name', 'Night "haul"', '--max', '16', '--public-map', URL + '/map', '--zones-on-map', 'on')
     start(43181)  # only this PC can join: off
     start(43182, '--public-map', 'off')
@@ -97,7 +97,8 @@ try:
     last = full[-1] if full else {'players': []}
     check([p['name'] for p in last['players']] == ['Shown'], 'only the player who said yes is in it')
     check(last.get('name') == 'Night "haul"' and last.get('max') == 16 and last.get('game') == 'ats' and last.get('locked') is False, 'the server itself')
-    check(last.get('zones') == [{'name': 'yard', 'x': 100, 'z': -201, 'r': 80, 'ghost': True}, {'name': 'fresh', 'x': 1, 'z': 2, 'r': 50, 'ghost': False}],
+    check(last.get('zones') == [{'name': 'yard', 'x': 100, 'z': -201, 'r': 80, 'ghost': True}, {'name': 'lot', 'x': 50, 'z': -30, 'r': 58, 'ghost': False, 'corners': [0, 0, 100, 0, 100, -60]},
+                                 {'name': 'fresh', 'x': 1, 'z': 2, 'r': 50, 'ghost': False}],
           f"zones with map on, new ones start with it under --zones-on-map on: {last.get('zones')}")
     p = last['players'][0] if last['players'] else {}
     check(p.get('x', 0) > 1000 and abs(p.get('z', 0) + 2000) <= 1 and abs(p.get('heading', 0) - 90) <= 1 and abs(p.get('speed', 0) - 15) < 0.5, f'position, heading east, speed: {p}')

@@ -11,6 +11,7 @@
 
 #include "otp.h"
 #include "games.h"
+#include "zone_shape.h"
 
 extern SOCKET g_udp_socket;
 extern uint32_t g_send_seq;
@@ -123,9 +124,8 @@ bool ghost_set(const player_slot &player, bool ghost, const char *why);  // fals
 void ghost_player_left(const player_slot &player);
 
 // ---- host_zones.cpp: the host's own zones, <layouts>\_zones.txt (docs/04 "Host zones") ----
-struct host_zone_info {
+struct host_zone_info : zone_shape {
     std::string name;
-    double x = 0, z = 0, r = 0;
     bool ghost = false;
     bool map = false;          // on the public map, opentruck.xyz/map
     std::string enter, leave;  // texts for who drives in and out
@@ -135,6 +135,7 @@ extern bool g_zones_on_map;    // --zones-on-map: new zones are on the public ma
 void host_zones_load();
 void host_zones_tick();
 std::vector<host_zone_info> host_zones();
+std::string zone_corners_json(const zone_shape &shape);  // [x,z,x,z,...] in metres, for the maps
 bool zones_cmd(const char *line);  // zones | zone ...; false = not ours
 bool zones_from_player(player_slot &sender, const std::string &cmd, const std::string &args);  // /zones, /zone; false = they may not
 

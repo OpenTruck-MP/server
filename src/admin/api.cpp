@@ -160,7 +160,7 @@ static std::string zones_json() {
     for (auto &z : host_zones())
         json += (json.size() > 1 ? "," : "") + std::string("{\"name\":") + json_str(z.name) + ",\"x\":" + json_num(z.x) + ",\"z\":" + json_num(z.z) +
                 ",\"r\":" + json_num(z.r) + ",\"ghost\":" + json_bool(z.ghost) + ",\"map\":" + json_bool(z.map) + ",\"enter\":" + json_str(z.enter) + ",\"leave\":" + json_str(z.leave) +
-                ",\"players\":" + json_int(z.players) + "}";
+                ",\"players\":" + json_int(z.players) + ",\"corners\":" + zone_corners_json(z) + "}";
     return json + "]";
 }
 static std::string cities_json() {  // one point per city (the mean of its company points), for the map
