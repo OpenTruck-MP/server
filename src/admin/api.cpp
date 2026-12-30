@@ -63,7 +63,7 @@ static std::string status_json() {
            ",\"traffic_cars\":" + json_int((long long)g_traffic_creates.size()) +
            ",\"traffic_states\":" + json_int((long long)g_traffic_states_relayed) + ",\"traffic_plugin\":" + json_str(g_traffic_plugin) +
            ",\"ghost_plugin\":" + json_str(g_ghost_plugin) + ",\"remote_mode\":" + json_int(g_remote_mode) +
-           ",\"state_hz\":" + json_int(g_state_hz) + ",\"net\":{\"in_packets\":" + json_int((long long)g_net_in_packets) +
+           ",\"rules\":" + rules_json() + ",\"state_hz\":" + json_int(g_state_hz) + ",\"net\":{\"in_packets\":" + json_int((long long)g_net_in_packets) +
            ",\"in_bytes\":" + json_int((long long)g_net_in_bytes) + ",\"out_packets\":" + json_int((long long)g_net_out_packets) +
            ",\"out_bytes\":" + json_int((long long)g_net_out_bytes) + "},\"cpu_ms\":" + json_num(plat_cpu_ms()) +
            ",\"mem_bytes\":" + json_int(plat_mem_bytes()) + ",\"props\":" + json_int((long long)ids.size()) +

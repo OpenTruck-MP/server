@@ -46,6 +46,9 @@ struct option {
     const char *name, *takes;  // takes: what a good value is, for the error
     std::function<bool(const std::string &)> set;
 };
+static option rule_entry(const char *name) {
+    return {name, rule_takes(name), [=](const std::string &v) { return rule_option(name, v); }};
+}
 static std::vector<option> option_table(server_options *o) {
     return {
         {"bind", "an address like 0.0.0.0", [=](const std::string &v) { in_addr ip; return o->bind = v, inet_pton(AF_INET, v.c_str(), &ip) == 1; }},
@@ -83,6 +86,11 @@ static std::vector<option> option_table(server_options *o) {
              g_traffic_mode = v == "local" || v == "shared" ? otp::TM_LOCAL : otp::TM_OFF;
              return v == "off" || v == "local" || v == "shared" || v == "auto";
          }},
+        rule_entry("fatigue"),
+        rule_entry("fines"),
+        rule_entry("fuel"),
+        rule_entry("speed-limit"),
+        rule_entry("traffic-density"),
         {"handover", "on|off", [](const std::string &v) { return on_off(v, &g_traffic_handover); }},
         {"http", "ip:port or off", [=](const std::string &v) { return o->http = v, true; }},
         {"admin-token", "a text", [=](const std::string &v) { return o->admin_token = v, true; }},
@@ -115,6 +123,9 @@ static void usage() {
            "  --password: players have to type this to join (needs a client that knows passwords and --auth required)\n"
            "  --max-per-ip: how many players may join from one address (0 = no limit)\n"
            "  --prop-roles: roles that may change props and layouts, with commas between; all = every player\n"
+           "                        [--fatigue on|off] [--fines on|off] [--fuel on|off] [--speed-limit 90|65mph|off] [--traffic-density 0..10]\n"
+           "  --fatigue ... --traffic-density: game settings that are the same for everyone. Without one (or with player) each\n"
+           "            player keeps their own. --speed-limit is in km/h\n"
            "  --handover: under --traffic shared, a car moves to the player next to it when its owner drives\n"
            "              away (default on, docs/09 \"Handover\")\n"
            "  --remote: how clients show other players: rv (default; the game's own convoy vehicles, with trailers),\n"

@@ -36,6 +36,15 @@ name = @NAME@
 # AI cars: "off", "local", "auto" or "shared"
 # traffic = "local"
 
+# Game settings that are the same for everyone. Leave one out and players keep their own
+# fatigue = false
+# fines = true
+# fuel = true
+# In km/h, or like "65mph"
+# speed-limit = 90
+# How much AI traffic, 0 to 10
+# traffic-density = 5
+
 # How often players send their position, per second
 # hz = 20
 # Trucks that stand still are passed on less often. false = always all of it

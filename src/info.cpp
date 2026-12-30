@@ -37,7 +37,9 @@ void on_info_req(const sockaddr_in &from, const uint8_t *body, int body_len) {
     std::string name = fit(g_server_name, otp::MAX_SERVER_NAME);
     otp::info_body info = {request.token, otp::VERSION, (uint8_t)online, (uint8_t)g_players.size(), (uint8_t)name.size()};
     uint8_t flags = (uint8_t)((password_on() ? otp::IF_PASSWORD : 0) | (g_allowlist_on ? otp::IF_ALLOWLIST : 0) |
-                              (g_traffic_mode != otp::TM_OFF || per_player_traffic() ? otp::IF_TRAFFIC : 0) | (client_plugins_on() ? otp::IF_PLUGINS : 0));
+                              (g_traffic_mode != otp::TM_OFF || per_player_traffic() ? otp::IF_TRAFFIC : 0) | (client_plugins_on() ? otp::IF_PLUGINS : 0) |
+                              (rule_get(otp::RULE_FATIGUE) > 0 ? otp::IF_FATIGUE : 0) | (rule_get(otp::RULE_FINES) > 0 ? otp::IF_FINES : 0) |
+                              (rule_get(otp::RULE_FUEL) > 0 ? otp::IF_FUEL : 0) | (rule_get(otp::RULE_SPEED_LIMIT) > 0 ? otp::IF_SPEED_LIMIT : 0));
     std::string reply((const char *)&info, sizeof info);
     reply += name;
     for (uint8_t byte : {(uint8_t)g_game, flags, g_mode, (uint8_t)g_description.size()}) reply += (char)byte;

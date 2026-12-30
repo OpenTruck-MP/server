@@ -123,6 +123,19 @@ void ghost_zones(const std::vector<uint16_t> &ids);  // who is in a ghost zone, 
 bool ghost_set(const player_slot &player, bool ghost, const char *why);  // false unless a plugin owns the policy
 void ghost_player_left(const player_slot &player);
 
+// ---- rules.cpp: game settings the server decides (docs/04 "Rules") ----
+constexpr int RULE_PLAYER = -1;  // nobody set it: the player's own setting
+bool rule_option(const char *name, const std::string &text);  // --fatigue and the others
+const char *rule_takes(const char *name);
+bool rule_value_ok(otp::rule_id id, int value);
+int rule_get(otp::rule_id id);  // what everyone has now
+bool rule_plugin_set(const std::string &plugin, otp::rule_id id, int value);  // RULE_PLAYER = take it back; false: another plugin has it
+void rules_release(const std::string &plugin);
+bool rules_cmd(const char *line);  // rules | rule <name> <value>; false = not ours
+std::string rules_json();
+void send_rules_maybe(const sockaddr_in &to);
+void rules_tick();
+
 // ---- host_zones.cpp: the host's own zones, <layouts>\_zones.txt (docs/04 "Host zones") ----
 struct host_zone_info : zone_shape {
     std::string name;

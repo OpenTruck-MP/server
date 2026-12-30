@@ -216,6 +216,9 @@ void zones_api_types(api_doc *doc);
 void zones_release(plugin &p);  // unloading: its zones go
 void zones_tick();              // from plugins_tick
 
+// ---- api_rules.cpp: ot.rules ----
+void build_rules_api(lua_State *L, api_doc *doc);
+
 // ---- api_store.cpp: ot.store ----
 void build_store_api(lua_State *L, api_doc *doc);  // the opentruck table is on top of the stack
 void store_api_types(api_doc *doc);

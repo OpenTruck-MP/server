@@ -551,6 +551,7 @@ void build_api(plugin &p, api_doc *doc) {
     build_net_api(L, doc);
     build_contact_api(L, doc);
     build_zones_api(L, doc);
+    build_rules_api(L, doc);
     build_store_api(L, doc);
     build_db_api(L, doc);
     build_money_api(L, doc);

@@ -346,6 +346,7 @@ const CMDS=[
 ['World','weather','Set rain or clear now (minutes optional: the native random length)',[['w','Weather','select:clear|rain'],['min','Minutes','num',1]]],
 ['World','weather chance','Chance of rain at each roll (0..1)',[['c','Chance','num']]],
 ['World','hz','STATE rate clients send at (1..60); empty shows it',[['n','Hz','num',1]]],
+['World','rule','Set a game setting for everyone until the server restarts. player = their own',[['n','Rule','select:fatigue|fines|fuel|speed-limit|traffic-density'],['v','on, off, player, or a number (km/h, 0-10)','text']]],
 ['World','zone add','Make a zone around a player',[['name','Name','text'],['r','Radius in metres','num'],['who','Player','player']]],
 ['World','zone corner','Add a corner where a player is, 3 make a zone. In order around the area',[['name','Name','text'],['who','Player','player']]],
 ['World','zone enter','What players read when they drive in (empty: nothing)',[['name','Zone','text'],['text','Text','text',1]]],
@@ -430,6 +431,7 @@ function renderWorld(){const s=S.status;if(!s)return;renderZones();const wc=$('w
    el('dt',null,'Owner'),el('dd',null,own?own.name+' (#'+own.id+')':'none'),el('dt',null,'Cars'),el('dd',null,String(s.traffic_cars)),
    el('dt',null,'States relayed'),el('dd',null,String(s.traffic_states)),el('dt',null,'Handover'),el('dd',null,s.handover?'on':'off'),
    el('dt',null,'Policy plugin'),el('dd',null,s.traffic_plugin||'none'))),
+  el('div',{class:'card'},el('h3',null,'Rules'),el('dl',{class:'kv'},...Object.entries(s.rules).flatMap(([n,r])=>[el('dt',null,n),el('dd',null,(r.value==='player'?'their own':r.value)+(r.plugin?' (plugin '+r.plugin+')':''))])),el('p',null,'Change them under Commands')),
   el('div',{class:'card'},el('h3',null,'Sync'),el('dl',{class:'kv'},el('dt',null,'Remote trucks'),el('dd',null,RMODE[s.remote_mode]||'?'),
    el('dt',null,'Ghost policy'),el('dd',null,s.ghost_plugin?'plugin '+s.ghost_plugin:'clients (paused = ghost)'),el('dt',null,'Admin connections'),el('dd',null,String(s.http_conns))),
    el('div',{class:'row'},el('span',{class:'mut'},'STATE rate'),hzIn,el('span',{class:'mut'},'Hz'),btn('Set',()=>run('hz '+hzIn.value.trim())))));

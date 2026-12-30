@@ -144,6 +144,7 @@ static void server_cmd(const char *line, const char *by) {
     if (chat_cmd(line)) return;  // say <text> | mute <id> [minutes] | unmute <id, key or ip> | mutes
     if (money_cmd(line)) return;  // money [<id or key>] | money add|set <id or key> <amount>
     if (allowlist_cmd(line)) return;  // allow [<id or key> [name]] | disallow <id or key>
+    if (rules_cmd(line)) return;  // rules | rule <name> <value>
     if (zones_cmd(line)) return;  // zones | zone add|remove|ghost|enter|leave ...
     if (weather_cmd(line)) return;  // weather [rain|clear [minutes]] | weather chance <0..1>
     if (!strncmp(line, "role", 4) && (line[4] == 0 || line[4] == ' ' || (line[4] == 's' && (line[5] == 0 || line[5] == ' ')))) {
@@ -254,7 +255,7 @@ static void server_cmd(const char *line, const char *by) {
         log_line("time runs at rate %.2f (a day takes %.1f real hours); --rate keeps it across restarts", rate, 24.0 / rate);
     } else {
         log_line("cmd: unknown '%s' (job post|remove|list, time HH:MM, rate [n], kick, ban, unban, bans, allow [<id|key> [name]], disallow <id|key>, players, plugin list|reload|unload, update [all|<id|name>] "
-                 "[build], say <text>, mute <id> [min], unmute <id|key|ip>, mutes, modlog [text], reports [all], report <n>, report close <n> [note], weather, zones, zone, roles, role, hz)",
+                 "[build], say <text>, mute <id> [min], unmute <id|key|ip>, mutes, modlog [text], reports [all], report <n>, report close <n> [note], weather, zones, zone, rules, rule, roles, role, hz)",
                  line);
     }
 }
@@ -554,6 +555,7 @@ int main(int argc, char **argv) {
             expire_removed_sessions();
             chat_tick();
             plugins_tick();
+            rules_tick();
             money_tick();
             mapfeed_tick();
             props_tick();
@@ -574,6 +576,7 @@ int main(int argc, char **argv) {
                     send_props(player.addr);
                     send_traffic_owner(player);
                     send_ghost_maybe(player.addr);
+                    send_rules_maybe(player.addr);
                     send_map_style_maybe(player.addr);
                     send_client_plugins(player.addr);
                     for (auto &other : g_players)  // roster re-announce: a lost PLAYER_ADD would hide `other` for good

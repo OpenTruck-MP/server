@@ -95,6 +95,7 @@ static void send_roster(const player_slot &player) {
     send_props(player.addr);
     send_traffic_roster(player);
     send_ghost_maybe(player.addr);
+    send_rules_maybe(player.addr);
     send_map_style_maybe(player.addr);
     send_client_plugins(player.addr);
     for (auto &other : g_players) {

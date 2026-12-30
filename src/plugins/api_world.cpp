@@ -312,6 +312,7 @@ void world_release(const plugin &p) {
     jobs_remove_owned(p.id);
     traffic_release(p.id);
     ghost_release(p.id);
+    rules_release(p.id);
     map_style_release(p.id);
     props_remove_owned(p.id);
 }
