@@ -64,6 +64,10 @@ struct lua_player {
     double get_money() const { return money_get(get_key()); }
     double get_hours_driven() const { return playtime_driven(get_key()) / 3600; }
     double get_hours_online() const { return playtime_online(get_key()) / 3600; }
+    int get_group() const {
+        player_slot *slot = live();
+        return slot ? groups_id(*slot) : 0;
+    }
     bool get_guest() const {
         player_slot *slot = live();
         return slot && playtime_guest(*slot);
@@ -526,6 +530,7 @@ void build_api(plugin &p, api_doc *doc) {
         .prop("hoursDriven", &lua_player::get_hours_driven, "number", "How many hours they have driven on this server, all visits. Standing still doesn't count.")
         .prop("hoursOnline", &lua_player::get_hours_online, "number", "How many hours they were on this server, all visits.")
         .prop("guest", &lua_player::get_guest, "boolean", "New here (--guest-hours): others drive through them and they can't place props.")
+        .prop("group", &lua_player::get_group, "number", "Players with the same number drive in one group (/group). 0 = in no group. The numbers are only good until the server restarts.")
         .prop("money", &lua_player::get_money, "number",
               "Their balance on this server, shared by all plugins. Not the money in their game. 0 for a player without a key.")
         .method("offerJob", job_offer, "job: JobSpec", "(number?, string?)",

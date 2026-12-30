@@ -437,6 +437,14 @@ struct mute_info {
 void mutes_load();
 std::vector<mute_info> chat_mutes();
 bool chat_muted(const player_slot &player);
+bool chat_refused(const player_slot &sender);  // muted, and they are told
+void chat_to_group(const player_slot &sender, uint16_t group_id, const std::vector<const player_slot *> &members, const std::string &text);
+
+// ---- groups.cpp: players who drive together, with their own chat (docs/04 "Groups") ----
+uint16_t groups_id(const player_slot &player);  // 0 = in no group
+bool groups_from_player(player_slot &sender, const std::string &cmd, const std::string &args);  // /group ..., /g <text>
+void groups_tick();
+bool groups_cmd(const char *line);              // groups; false = not ours
 
 // ---- admin/http.cpp: admin HTTP (docs/04 "Admin") ----
 struct http_conn {
@@ -474,6 +482,7 @@ void webapi_chat(uint8_t kind, uint16_t from, const std::string &name, const std
 std::string admin_page();
 // admin/activity.cpp: what the admin page shows as history (log tail, chat, joins and leaves) and the net counters
 void activity_log(const char *line);  // from log_line, with its timestamp
+constexpr uint8_t CHAT_GROUP = 100;   // next to otp::chat_kind, a line to a group: `to` = its number
 void activity_chat(uint8_t kind, uint16_t from, uint16_t to, const std::string &name, const std::string &text);
 void activity_join(const player_slot &player);
 void activity_leave(const player_slot &player, uint8_t reason);

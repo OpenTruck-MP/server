@@ -196,7 +196,7 @@ S.slow=0;
 // ---- JS: players, map ----
 R"P(function statusBadges(p){const b=[];
  if(!p.state)b.push(badge('loading','mut','no position yet'));if(p.paused)b.push(badge('paused','warn'));
- if(p.ghost)b.push(badge('ghost','info'));if(p.guest)b.push(badge('guest','info'));if(p.muted)b.push(badge('muted','bad'));
+ if(p.ghost)b.push(badge('ghost','info'));if(p.guest)b.push(badge('guest','info'));if(p.group)b.push(badge('group '+p.group,'info'));if(p.muted)b.push(badge('muted','bad'));
  if(p.traffic_owner)b.push(badge('traffic owner','ok','AI traffic comes from this game'));
  if(p.parked)b.push(badge('parked','mut','standing still, so the server passes it on every 2 s only'));if(p.trailer)b.push(badge('trailer','mut'));if(!p.authed)b.push(badge('no key','warn','no player key: bans by IP/name only'));
  if(p.heard_s>3)b.push(badge('silent '+dur(p.heard_s),'bad'));return b}
@@ -300,7 +300,7 @@ const CK=['','server','system','private'];
 async function pollChat(){try{const lines=await api('/api/chat?after='+S.chatSeq);if(!lines.length)return;
  for(const l of lines){S.chatSeq=l.seq;
   const who=l.kind===1?el('b',{style:'color:var(--acc)'},'[server] '):l.kind===2?el('span',{class:'mut'},'[to #'+l.to+'] '):
-   el('b',null,l.name+(l.kind===3?' → #'+l.to:'')+': ');
+   el('b',null,l.name+(l.kind===3?' → #'+l.to:l.kind===100?' → group '+l.to:'')+': ');
   for(const box of[$('chatlog'),$('ov-chat')]){box.append(el('div',{class:l.kind===2?'mut':''},el('span',{class:'t'},hhmm(l.t)),who.cloneNode(true),l.text));
    while(box.childNodes.length>500)box.firstChild.remove();box.scrollTop=box.scrollHeight}}}catch(e){}}
 $('saybtn').onclick=()=>{const t=$('say').value.trim();if(t){run('say '+t,true);$('say').value=''}};
@@ -320,6 +320,7 @@ const CMDS=[
 ['Players','ban','Ban by IP, name or key (works for offline players)',[['what','Match','select:ip|name|key'],['value','Value','text'],['time','30m, 12h, 7d, 2w or perm','text',1],['reason','Reason','rest',1]],1],
 ['Players','unban','Lift a ban by its number (see bans)',[['n','Ban #','num']]],
 ['Players','bans','List all bans in the log',[]],
+['Players','groups','List the groups and who is in them in the log',[]],
 ['Players','allow','List the allowlist in the log',[]],
 ['Players','allow','Add a player to the allowlist (used with --allowlist on)',[['who','Player id or key','player'],['name','Name (optional)','rest',1]]],
 ['Players','disallow','Take a player off the allowlist (kicks them if the list is on)',[['who','Player id or key','player']],1],

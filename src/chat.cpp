@@ -82,10 +82,13 @@ std::string chat_clean(const std::string &in) {
 
 // ---- sending ----
 static void send_line(const player_slot *to_one, uint16_t about, uint8_t kind, uint16_t to_id, const std::string &name,
-                      const std::string &role, uint32_t role_rgb, uint32_t name_rgb, const std::string &text) {
+                      const std::string &role, uint32_t role_rgb, uint32_t name_rgb, const std::string &text,
+                      const std::vector<const player_slot *> *to_group = nullptr) {
     if (text.empty()) return;
-    activity_chat(kind, about, to_one ? to_one->id : to_id, name, text);
-    webapi_chat(kind, about, name, text);
+    if (!to_group) {  // chat_to_group notes its own lines
+        activity_chat(kind, about, to_one ? to_one->id : to_id, name, text);
+        webapi_chat(kind, about, name, text);
+    }
     otp::chat_msg_body head = {g_next_mid++, kind, to_id, role_rgb, name_rgb};
     head.name_len = (uint8_t)(name.size() < (size_t)otp::MAX_NAME ? name.size() : otp::MAX_NAME);
     head.role_len = (uint8_t)(role.size() < (size_t)otp::MAX_ROLE ? role.size() : otp::MAX_ROLE);
@@ -101,6 +104,8 @@ static void send_line(const player_slot *to_one, uint16_t about, uint8_t kind, u
         g_copies.push_back({player.addr, about, body});
     };
     if (to_one) deliver(*to_one);
+    else if (to_group)
+        for (auto *player : *to_group) deliver(*player);
     else
         for (auto &player : g_players)
             if (player.used) deliver(player);
@@ -120,6 +125,15 @@ static void send_from(const player_slot &sender, const player_slot *to_one, uint
     uint32_t role_rgb, name_rgb;
     role_info(sender, &role, &role_rgb, &name_rgb);
     send_line(to_one, sender.id, kind, to_id, sender.name, role, role_rgb, name_rgb, text);
+}
+// To the client it's a player's line with "group" where the role goes, so clients that don't know groups show it right.
+void chat_to_group(const player_slot &sender, uint16_t group_id, const std::vector<const player_slot *> &members, const std::string &text) {
+    std::string role;
+    uint32_t role_rgb, name_rgb;
+    role_info(sender, &role, &role_rgb, &name_rgb);
+    log_line("chat: [%u] %s -> group %u: %s", sender.id, sender.name.c_str(), group_id, text.c_str());
+    activity_chat(CHAT_GROUP, sender.id, group_id, sender.name, text);
+    send_line(nullptr, sender.id, otp::CK_PLAYER, 0, sender.name, "group", 0x7bd88f, name_rgb, text, &members);
 }
 
 void chat_tick() {
@@ -195,6 +209,11 @@ std::vector<mute_info> chat_mutes() {
     return out;
 }
 bool chat_muted(const player_slot &player) { return find_mute(player) != nullptr; }
+bool chat_refused(const player_slot &sender) {
+    mute_entry *mute = find_mute(sender);
+    if (mute) chat_system(sender, "You are muted " + mute_left(*mute) + ".");
+    return mute != nullptr;
+}
 
 // ---- players by id or name ----
 player_slot *chat_find_player(const std::string &query) {
@@ -216,6 +235,7 @@ player_slot *chat_find_player(const std::string &query) {
 static bool builtin_command(player_slot &sender, const std::string &cmd, const std::string &args) {
     if (cmd == "help" || cmd == "?") {
         chat_system(sender, "Commands: /msg <player> <text> (also /w, /pm), /report <player> <reason>, /list, /help");
+        chat_system(sender, "Groups: /group invite <player>, /group join, /group leave, /g <text>");
         if (player_can(sender, "server.reports")) chat_system(sender, "For your role: /reports, /reports close <number> [note]");
         if (player_can(sender, "server.zones")) chat_system(sender, "For your role: /zones, /zone add <name> <radius>");
         std::string more = plugins_command_help();
@@ -247,6 +267,7 @@ static bool builtin_command(player_slot &sender, const std::string &cmd, const s
         return true;
     }
     if (cmd == "reports") return reports_from_player(sender, args);
+    if (cmd == "group" || cmd == "g") return groups_from_player(sender, cmd, args);
     if (cmd == "zone" || cmd == "zones") return zones_from_player(sender, cmd, args);
     if (cmd == "msg" || cmd == "w" || cmd == "pm" || cmd == "tell") {
         size_t space = args.find(' ');
@@ -255,10 +276,7 @@ static bool builtin_command(player_slot &sender, const std::string &cmd, const s
             chat_system(sender, "Usage: /msg <player name or id> <text>");
             return true;
         }
-        if (mute_entry *mute = find_mute(sender)) {
-            chat_system(sender, "You are muted " + mute_left(*mute) + ".");
-            return true;
-        }
+        if (chat_refused(sender)) return true;
         player_slot *target = chat_find_player(who);
         if (!target) {
             chat_system(sender, "No player '" + who + "' (or more than one matches). /list shows who is online.");
@@ -289,10 +307,7 @@ void chat_from_player(player_slot &sender, std::string text) {
         chat_system(sender, "Unknown command /" + cmd + ". /help lists the commands.");
         return;
     }
-    if (mute_entry *mute = find_mute(sender)) {
-        chat_system(sender, "You are muted " + mute_left(*mute) + ".");
-        return;
-    }
+    if (chat_refused(sender)) return;
     if (!plugins_chat(sender, &text)) {
         if (g_verbose) log_line("chat: [%u] %s: (dropped by a plugin) %s", sender.id, sender.name.c_str(), text.c_str());
         return;

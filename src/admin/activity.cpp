@@ -65,8 +65,11 @@ void activity_leave(const player_slot &player, uint8_t reason) {
 }
 std::vector<std::pair<long long, std::string>> activity_chat_lines(uint16_t from, const std::string &name, uint16_t reader, size_t count) {
     std::vector<std::pair<long long, std::string>> out;
+    player_slot *slot = find_player(reader);
+    uint16_t group = slot ? groups_id(*slot) : 0;
     for (auto it = g_chat_lines.rbegin(); it != g_chat_lines.rend() && out.size() < count; ++it)
-        if (it->from == from && it->name == name && (it->kind == otp::CK_PLAYER || (it->kind == otp::CK_PRIVATE && it->to == reader)))
+        if (it->from == from && it->name == name && (it->kind == otp::CK_PLAYER || (it->kind == otp::CK_PRIVATE && it->to == reader) ||
+                                                      (it->kind == CHAT_GROUP && group && it->to == group)))
             out.insert(out.begin(), {it->t, it->text});
     return out;
 }

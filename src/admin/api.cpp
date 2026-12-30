@@ -98,7 +98,7 @@ static std::string player_json(const player_slot &player, uint64_t now) {
         ",\"traffic_mode\":" + json_int(player.traffic_mode) + ",\"traffic_caps\":" + json_int(player.traffic_caps) +
         ",\"traffic_shared\":" + json_bool(player.traffic_shared) + ",\"traffic_owner\":" + json_bool(player.id == g_traffic_owner) +
         ",\"ghost\":" + json_bool(ghost_get(player.id)) + ",\"muted\":" + json_bool(chat_muted(player)) +
-        ",\"guest\":" + json_bool(playtime_guest(player)) + ",\"driven_h\":" + json_num(playtime_driven(player.key_id) / 3600) +
+        ",\"guest\":" + json_bool(playtime_guest(player)) + ",\"group\":" + json_int(groups_id(player)) + ",\"driven_h\":" + json_num(playtime_driven(player.key_id) / 3600) +
         ",\"authed\":" + json_bool(!player.key_id.empty());
     if (player.trailer) {
         float pos[3] = {(float)player.trailer_pos[0], (float)player.trailer_pos[1], (float)player.trailer_pos[2]};

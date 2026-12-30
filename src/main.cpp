@@ -147,6 +147,7 @@ static void server_cmd(const char *line, const char *by) {
     if (allowlist_cmd(line)) return;  // allow [<id or key> [name]] | disallow <id or key>
     if (webapi_cmd(line)) return;  // api | api add <name> <rights> | api remove <name>
     if (rules_cmd(line)) return;  // rules | rule <name> <value>
+    if (groups_cmd(line)) return;  // groups
     if (zones_cmd(line)) return;  // zones | zone add|remove|ghost|enter|leave ...
     if (weather_cmd(line)) return;  // weather [rain|clear [minutes]] | weather chance <0..1>
     if (!strncmp(line, "role", 4) && (line[4] == 0 || line[4] == ' ' || (line[4] == 's' && (line[5] == 0 || line[5] == ' ')))) {
@@ -562,6 +563,7 @@ int main(int argc, char **argv) {
             rules_tick();
             money_tick();
             playtime_tick();
+            groups_tick();
             mapfeed_tick();
             props_tick();
             raycast_tick();

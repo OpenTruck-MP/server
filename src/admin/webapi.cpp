@@ -222,7 +222,8 @@ static std::string players_json() {
     for (auto &player : g_players) {
         if (!player.used) continue;
         json += (json.empty() ? "" : ",") + std::string("{") + who(player).substr(1) + ",\"role\":" + json_str(role_of(player)) + ",\"online\":" +
-                json_int((long long)((now_ms() - player.joined_ms) / 1000)) + ",\"hoursDriven\":" + json_num(playtime_driven(player.key_id) / 3600);
+                json_int((long long)((now_ms() - player.joined_ms) / 1000)) + ",\"hoursDriven\":" + json_num(playtime_driven(player.key_id) / 3600) +
+                ",\"group\":" + json_int(groups_id(player));
         if (player.have_state)
             json += ",\"x\":" + json_num(player.pos[0]) + ",\"y\":" + json_num(player.pos[1]) + ",\"z\":" + json_num(player.pos[2]) + ",\"speed\":" + json_num(fabsf(player.speed)) +
                     ",\"paused\":" + json_bool(player.state_flags & otp::SF_PAUSED);
