@@ -157,8 +157,8 @@ try:
     ann.send(KEEPALIVE)
     check(ann.pump(lambda: ann.inside, 6), 'a player who is in stays in')
     back = Peer('ann', key=ann.key, nonce=ann.nonce)
-    back.send(JOIN, struct.pack('<IHB', back.nonce, 1, 3) + b'ann\0\1')
-    check(back.pump(lambda: back.inside) and back.id == ann.id, 'and gets back in after a core reload')
+    back.ask()
+    check(back.answer() and back.id == ann.id, 'and gets back in after a core reload')
     try:
         bob = Peer('bob', ip='127.0.0.2')
         check(bob.join(PASSWORD), 'another address can still join')

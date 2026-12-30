@@ -279,7 +279,11 @@ void on_join(const sockaddr_in &from, const uint8_t *body, int body_len) {
                      (unsigned long long)((now_ms() - (session.until_ms - otp::KICK_REJOIN_MS)) / 1000));
             return;
         }
-    otp::welcome_body welcome = {g_state_hz, (uint16_t)otp::TIMEOUT_MS, (uint8_t)g_players.size()};
+    otp::welcome_body head = {g_state_hz, (uint16_t)otp::TIMEOUT_MS, (uint8_t)g_players.size()};
+    uint32_t features = otp::FT_PROP_ACK;
+    uint8_t welcome[sizeof head + sizeof features];
+    memcpy(welcome, &head, sizeof head);
+    memcpy(welcome + sizeof head, &features, sizeof features);
 
     player_slot *known = find_player_by_nonce(join.nonce), *here = find_player_by_addr(from);
     if (here && here != known) {  // another session on this address. The sender may be faked, so only once that one went quiet
@@ -289,7 +293,7 @@ void on_join(const sockaddr_in &from, const uint8_t *body, int body_len) {
     if (known && same_addr(known->addr, from)) {  // our WELCOME got lost
         player_slot *player = known;
         player->last_receive_ms = now_ms();
-        send_msg(from, otp::WELCOME, player->id, &welcome, sizeof welcome);
+        send_msg(from, otp::WELCOME, player->id, welcome, sizeof welcome);
         if (player->key_id.empty()) send_challenge(*player);
         send_roster(*player);
         send_jobs(*player);
@@ -298,7 +302,7 @@ void on_join(const sockaddr_in &from, const uint8_t *body, int body_len) {
     if (known && known->key_id.empty()) return;  // nothing to prove it with (--auth optional): joins again after the timeout
     for (auto &waiting : g_waiting)
         if ((g_auth_required || known) && waiting.slot.nonce == join.nonce && same_addr(waiting.slot.addr, from)) {  // the same
-            send_msg(from, otp::WELCOME, waiting.slot.id, &welcome, sizeof welcome);
+            send_msg(from, otp::WELCOME, waiting.slot.id, welcome, sizeof welcome);
             send_challenge(waiting.slot);
             return;
         }
@@ -322,7 +326,7 @@ void on_join(const sockaddr_in &from, const uint8_t *body, int body_len) {
     if (known) {  // from a new address: move_session() once the key is proven, until then the old one stays as it is
         joining.id = known->id;
         joining.name = known->name;
-        send_msg(from, otp::WELCOME, joining.id, &welcome, sizeof welcome);
+        send_msg(from, otp::WELCOME, joining.id, welcome, sizeof welcome);
         send_challenge(joining);
         g_waiting.push_back({joining, {}, 0, true});
         return;
@@ -355,7 +359,7 @@ void on_join(const sockaddr_in &from, const uint8_t *body, int body_len) {
     }
     joining.id = id;
     joining.name = name;
-    send_msg(from, otp::WELCOME, id, &welcome, sizeof welcome);
+    send_msg(from, otp::WELCOME, id, welcome, sizeof welcome);
     send_challenge(joining);
     if (g_auth_required) {
         g_waiting.push_back({joining, {}, 0, false});

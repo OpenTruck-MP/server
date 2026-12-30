@@ -15,6 +15,7 @@
 // are written with the plugin id, stay when it unloads, come back after a restart and belong to layouts like players' props.
 std::vector<server_prop> g_props;
 uint32_t g_next_prop_id = 1;
+constexpr size_t PROP_REQUESTS = 64;  // remembered per player
 server_prop *find_prop(uint32_t id) {
     for (auto &prop : g_props)
         if (prop.id == id) return &prop;
@@ -87,38 +88,39 @@ static void spec_to_body(uint32_t id, const prop_spec &spec, std::vector<uint8_t
         body->insert(body->end(), (const uint8_t *)&attach, (const uint8_t *)&attach + sizeof attach);
     }
 }
-void on_prop_set(player_slot &sender, const uint8_t *body, int body_len) {
+// Creates or moves it. The prop's id, 0 = refused.
+static uint32_t prop_from_player(player_slot &sender, const uint8_t *body, int body_len) {
     otp::prop_body prop_msg;
-    if (body_len < (int)sizeof prop_msg) return;
+    if (body_len < (int)sizeof prop_msg) return 0;
     memcpy(&prop_msg, body, sizeof prop_msg);
     if (!prop_msg.path_len || prop_msg.path_len > otp::MAX_PROP_PATH || body_len < (int)sizeof prop_msg + prop_msg.path_len ||
         body[sizeof prop_msg] != '/')
-        return;
+        return 0;
     for (int i = 0; i < prop_msg.path_len; i++)  // it ends up as a line in the layout files
-        if (body[sizeof prop_msg + i] <= ' ' || body[sizeof prop_msg + i] == '\\') return;
+        if (body[sizeof prop_msg + i] <= ' ' || body[sizeof prop_msg + i] == '\\') return 0;
     if (!props_allowed(sender)) {
         if (const server_prop *prop = find_prop(prop_msg.id)) send_prop(sender.addr, *prop);  // put it back on their side
-        return;
+        return 0;
     }
     for (int i = 0; i < 3; i++)
-        if (!isfinite(prop_msg.pos[i])) return;
+        if (!isfinite(prop_msg.pos[i])) return 0;
     for (int i = 0; i < 4; i++)
-        if (!isfinite(prop_msg.q[i])) return;
+        if (!isfinite(prop_msg.q[i])) return 0;
     bool created = prop_msg.id == 0;
     std::string old_path;
     if (created) {
         if (g_props.size() >= otp::MAX_PROPS) {
             log_line("player %u: prop refused (limit %d)", sender.id, otp::MAX_PROPS);
-            return;
+            return 0;
         }
     } else if (const server_prop *prop = find_prop(prop_msg.id)) {
         if (!prop->plugin.empty()) {
             log_line("player %u: prop %u belongs to plugin %s; not moved", sender.id, prop->id, prop->plugin.c_str());
-            return;
+            return 0;
         }
         old_path = path_of(*prop);
     } else {
-        return;  // removed meanwhile
+        return 0;  // removed meanwhile
     }
     prop_spec spec;
     spec.path.assign((const char *)body + sizeof prop_msg, prop_msg.path_len);
@@ -143,7 +145,7 @@ void on_prop_set(player_slot &sender, const uint8_t *body, int body_len) {
     bool listed = spec.path == old_path || prop_model_ok(spec.path);
     if (!listed) reason = "This server doesn't allow that model.";
     bool allowed = listed && plugins_prop_place(sender, prop_msg.id, &spec, &reason);
-    if (!sender.used || sender.id != sender_id) return;  // a plugin kicked them
+    if (!sender.used || sender.id != sender_id) return 0;  // a plugin kicked them
     server_prop *prop = created ? nullptr : find_prop(prop_msg.id);  // again: a plugin may have changed the list
     if (!allowed) {
         log_line("player %u '%s': prop refused: %s", sender.id, sender.name.c_str(), spec.path.c_str());
@@ -152,14 +154,14 @@ void on_prop_set(player_slot &sender, const uint8_t *body, int body_len) {
             sender.last_prop_refusal_ms = now_ms();
             chat_system(sender, reason);
         }
-        return;
+        return 0;
     }
     if (created) {
-        if (g_props.size() >= otp::MAX_PROPS) return;
+        if (g_props.size() >= otp::MAX_PROPS) return 0;
         g_props.push_back({g_next_prop_id++, sender.id, {}, "", true});
         prop = &g_props.back();
     } else if (!prop) {
-        return;
+        return 0;
     }
     spec_to_body(prop->id, spec, &prop->body);
     log_line("prop %u %s by player %u '%s': %s at (%.1f, %.1f, %.1f)", prop->id, created ? "created" : "moved", sender.id,
@@ -171,6 +173,33 @@ void on_prop_set(player_slot &sender, const uint8_t *body, int body_len) {
     props_changed();
     for (auto &other : g_players)
         if (other.used) send_prop(other.addr, *prop);
+    return prop->id;
+}
+void on_prop_set(player_slot &sender, const uint8_t *body, int body_len) {
+    otp::prop_body head;
+    if (body_len < (int)sizeof head) return;
+    memcpy(&head, body, sizeof head);
+    uint32_t request = 0;
+    int at = (int)sizeof head + head.path_len + (head.flags & otp::PF_ATTACHED ? (int)sizeof(otp::prop_attach) : 0);
+    if (!head.id && body_len >= at + 4) memcpy(&request, body + at, 4);
+    if (!request) {
+        prop_from_player(sender, body, body_len);
+        return;
+    }
+    otp::prop_ack_body ack = {request, 0};
+    for (auto &done : sender.prop_requests)
+        if (done.request == request) {
+            ack.id = done.prop;
+            if (const server_prop *prop = find_prop(ack.id)) send_prop(sender.addr, *prop);  // that may have been lost too
+            send_msg(sender.addr, otp::PROP_ACK, 0, &ack, sizeof ack);
+            return;
+        }
+    uint16_t sender_id = sender.id;
+    ack.id = prop_from_player(sender, body, at);
+    if (!sender.used || sender.id != sender_id) return;  // a plugin kicked them
+    if (sender.prop_requests.size() >= PROP_REQUESTS) sender.prop_requests.erase(sender.prop_requests.begin());
+    sender.prop_requests.push_back({request, ack.id});
+    send_msg(sender.addr, otp::PROP_ACK, 0, &ack, sizeof ack);
 }
 bool prop_attached_to(const server_prop &prop, uint16_t *player) {
     otp::prop_body prop_msg;

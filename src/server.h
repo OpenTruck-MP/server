@@ -61,6 +61,10 @@ struct player_slot {
     int challenges_sent = 0;
     uint64_t last_challenge_ms = 0;
     std::string key_id;  // 16 hex digits once AUTH_PROOF checked out; empty = no key (only under --auth optional)
+    struct prop_request {
+        uint32_t request, prop;  // prop 0 = refused
+    };
+    std::vector<prop_request> prop_requests;  // the last ones, so a repeat doesn't make a second prop
     uint64_t last_prop_refusal_ms = 0;  // the "only staff" line goes out every few seconds at most
 };
 
