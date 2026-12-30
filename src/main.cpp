@@ -370,7 +370,7 @@ void on_packet(const sockaddr_in &from, uint8_t *packet, int len) {
             if (pause_changed) plugins_pause(*sender, (state.flags & otp::SF_PAUSED) != 0);
             sender->last_state_ms = now_ms();
         }
-        relay(*sender, packet, len);
+        relay_state(*sender, packet, len);
         break;
     }
     case otp::ACCESSORIES: on_accessories(*sender, packet, len); break;

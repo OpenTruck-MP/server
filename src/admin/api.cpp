@@ -1,7 +1,7 @@
 // The admin page's JSON API (docs/04 "Admin"), behind the admin token (http.cpp checks it). Single thread.
 //   GET  /api/status    server, world (time, weather, traffic), net counters, process CPU/RAM, counts
 //   GET  /api/players   [{id, name, ip, port, online_s, state, x, y, z, speed_ms, paused, trailer, state_age_s, key, role,
-//                         q, vel, rpm, drive, trailer_pos, traffic, ghost, muted, heard_s, states, relayed, colours}]
+//                         parked, q, vel, rpm, drive, trailer_pos, traffic, ghost, muted, heard_s, states, relayed, colours}]
 //   GET  /api/bans | /api/mutes | /api/jobs | /api/plugins | /api/props | /api/roles | /api/sessions | /api/cities
 //   GET  /api/modlog | /api/reports   newest first (modlog.cpp, reports.cpp)
 //   GET  /api/log?after=<seq> | /api/chat?after=<seq>   lines newer than seq
@@ -85,7 +85,7 @@ static std::string player_json(const player_slot &player, uint64_t now) {
         ",\"port\":" + json_int(ntohs(player.addr.sin_port)) + ",\"online_s\":" + json_int((long long)((now - player.joined_ms) / 1000)) +
         ",\"state\":" + json_bool(player.have_state) + ",\"x\":" + json_num(player.pos[0]) + ",\"y\":" + json_num(player.pos[1]) +
         ",\"z\":" + json_num(player.pos[2]) + ",\"speed_ms\":" + json_num(player.speed) +
-        ",\"paused\":" + json_bool(player.state_flags & otp::SF_PAUSED) + ",\"trailer\":" + json_bool(player.trailer) +
+        ",\"paused\":" + json_bool(player.state_flags & otp::SF_PAUSED) + ",\"trailer\":" + json_bool(player.trailer) + ",\"parked\":" + json_bool(player.parked) +
         ",\"state_age_s\":" + json_num(player.have_state ? (now - player.last_state_ms) / 1000.0 : 0) +
         ",\"key\":" + json_str(player.key_id) + ",\"role\":" + json_str(role_of(player)) +
         ",\"role_rgb\":" + json_str(rgb_hex(role_rgb)) +

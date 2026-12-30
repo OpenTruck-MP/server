@@ -63,6 +63,7 @@ static std::vector<option> option_table(server_options *o) {
         {"password", "1 to 64 characters: English letters, digits, spaces and signs", [](const std::string &v) { return password_set(v); }},
         {"prop-roles", "roles with commas between, or all", [](const std::string &v) { return g_prop_roles = v, true; }},
         {"hz", "1..60", [](const std::string &v) { int hz; return whole(v, 1, otp::MAX_STATE_HZ, &hz) && (g_state_hz = (uint16_t)hz, true); }},
+        {"slow-parked", "on|off", [](const std::string &v) { return on_off(v, &g_slow_parked); }},
         {"remote", "rv|clone|client", [](const std::string &v) {
              g_remote_mode = v == "rv" ? otp::RMODE_RV : v == "clone" ? otp::RMODE_CLONE : otp::RMODE_CLIENT;
              return v == "rv" || v == "clone" || v == "client";
@@ -118,6 +119,7 @@ static void usage() {
            "  --remote: how clients show other players: rv (default; the game's own convoy vehicles, with trailers),\n"
            "            clone (a full copy of a player vehicle) or client (each player's config.ini remote_mode)\n"
            "  --hz: how often each client sends its position (1..60, default 20; live: `hz <n>` in server_cmd.txt)\n"
+           "  --slow-parked: on (default) = trucks that stand still are passed on every 2 s, which saves upload\n"
            "  --http: admin web page + API (kick/ban); token from --admin-token or admin_token.txt next to the exe\n"
            "  --plugins: Luau plugin folder (default: plugins next to the exe) or off (Plugins-Plan.md, docs/18)\n"
            "  --companies: job point table for ot.jobs.nearest (default: companies.txt next to the exe, docs/11;\n"

@@ -72,6 +72,7 @@ The scripts in `tools/` need Python 3 and nothing else. These start their own se
 python tools/chat_test.py
 python tools/mod_test.py
 python tools/config_test.py
+python tools/parked_test.py
 python tools/layout_test.py
 python tools/attach_test.py
 python tools/guard_test.py

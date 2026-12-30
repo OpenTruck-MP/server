@@ -36,6 +36,8 @@ name = @NAME@
 
 # How often players send their position, per second
 # hz = 20
+# Trucks that stand still are passed on less often. false = always all of it
+# slow-parked = false
 
 # The admin page, false turns it off
 # http = "127.0.0.1:42880"

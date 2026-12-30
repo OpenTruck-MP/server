@@ -197,7 +197,7 @@ R"P(function statusBadges(p){const b=[];
  if(!p.state)b.push(badge('loading','mut','no position yet'));if(p.paused)b.push(badge('paused','warn'));
  if(p.ghost)b.push(badge('ghost','info'));if(p.muted)b.push(badge('muted','bad'));
  if(p.traffic_owner)b.push(badge('traffic owner','ok','AI traffic comes from this game'));
- if(p.trailer)b.push(badge('trailer','mut'));if(!p.authed)b.push(badge('no key','warn','no player key: bans by IP/name only'));
+ if(p.parked)b.push(badge('parked','mut','standing still, so the server passes it on every 2 s only'));if(p.trailer)b.push(badge('trailer','mut'));if(!p.authed)b.push(badge('no key','warn','no player key: bans by IP/name only'));
  if(p.heard_s>3)b.push(badge('silent '+dur(p.heard_s),'bad'));return b}
 function nameCell(p){return el('span',null,el('span',{style:p.name_rgb?'color:'+p.name_rgb:''},p.name),
  p.role?el('span',{class:'badge',style:'color:'+p.role_rgb+';margin-left:6px'},p.role):null)}
