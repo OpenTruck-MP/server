@@ -28,6 +28,15 @@ static bool job_is_for(uint32_t id, const player_slot &player) {
 void send_jobs(const player_slot &to) {
     for (auto &job : g_jobs)
         if (job_is_for(job.id, to)) send_job(to.addr, job);
+    if (g_jobs.size() > (size_t)otp::MAX_JOB_LIST) return;
+    std::vector<uint32_t> ids;
+    for (auto &job : g_jobs)
+        if (job_is_for(job.id, to)) ids.push_back(job.id);
+    uint8_t body[otp::MAX_BODY];
+    uint16_t count = (uint16_t)ids.size();
+    memcpy(body, &count, 2);
+    if (count) memcpy(body + 2, ids.data(), 4 * ids.size());
+    send_msg(to.addr, otp::JOB_LIST, 0, body, 2 + 4 * count);
 }
 const player_slot *job_only_for(uint32_t id) {
     auto it = g_job_for.find(id);
