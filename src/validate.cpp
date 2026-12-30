@@ -7,9 +7,10 @@
 #include "otvalid.h"
 
 constexpr int STRIKES_TO_KICK = 3;
-// An honest client sends each set (1..3 parts per kind) every 5 s and again when it changes: well under 1 packet/s.
-constexpr double PLAYER_BURST = 24, PLAYER_PER_S = 3;
-constexpr double IP_BURST = 64, IP_PER_S = 8;  // every player behind one address together (a LAN party shares one)
+// A client sends both sets every 5 s and again when they change. Usually that's 1..3 parts each, but the longest lists have 26 parts each,
+// and clients from before 2026-12-29 send those all at once.
+constexpr double PLAYER_BURST = 104, PLAYER_PER_S = 12;
+constexpr double IP_BURST = 256, IP_PER_S = 32;  // every player behind one address together (a LAN party shares one)
 
 struct bucket {
     double tokens = -1;  // -1 = new (starts full)

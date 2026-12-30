@@ -232,7 +232,7 @@ def run_server(a):
             f.send(ACCESSORIES, b)
         obs.pump(1.0)
         n = sum(1 for t, pid, _ in obs.got if t == ACCESSORIES and pid == f.id)
-        check(0 < n <= 40, 'rate limit: %d of 200 relayed' % n)
+        check(0 < n <= 120, 'rate limit: %d of 200 relayed' % n)
         # TRAFFIC_CREATE (--traffic shared: every player's cars go to TC_SHARED clients)
         t = attacker('traffic')
         obs.pump(1.0)
