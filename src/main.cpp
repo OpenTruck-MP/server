@@ -406,6 +406,7 @@ void on_packet(const sockaddr_in &from, uint8_t *packet, int len) {
         if (traffic_shared_on()) on_traffic_handover(*sender, packet + otp::HEADER_SIZE, len - otp::HEADER_SIZE);
         break;
     case otp::TRAFFIC_OWNER: on_traffic_caps(*sender, packet + otp::HEADER_SIZE, len - otp::HEADER_SIZE); break;
+    case otp::MAP_SHARE: on_map_share(*sender, body, body_len); break;
     default:
         if (g_verbose) log_line("player %u: unknown type 0x%02x", sender->id, header.type);
     }
@@ -481,6 +482,7 @@ int main(int argc, char **argv) {
     g_cmd_file = opt.cmd.empty() ? exe_dir() + "server_cmd.txt" : opt.cmd;
     log_line("jobs: admin commands from %s", g_cmd_file.c_str());
     plugins_start(opt.plugins == "off" ? "" : opt.plugins.empty() ? exe_dir() + "plugins" : opt.plugins);
+    mapfeed_start(opt.bind.c_str());
 
     uint64_t next_tick_ms = 0, next_stats_ms = now_ms() + 10000, next_resend_ms = 0, next_cmd_ms = 0, next_jobs_ms = 0;
     while (!g_quit_requested) {
@@ -549,6 +551,7 @@ int main(int argc, char **argv) {
             chat_tick();
             plugins_tick();
             money_tick();
+            mapfeed_tick();
             props_tick();
             raycast_tick();
         }
@@ -617,6 +620,7 @@ int main(int argc, char **argv) {
         }
     plugins_stop();
     money_stop();
+    mapfeed_stop();
     web_stop(3000);  // what onShutdown sent
     for (auto &conn : g_http_conns) closesocket(conn.sock);
     if (g_http_listener != INVALID_SOCKET) closesocket(g_http_listener);

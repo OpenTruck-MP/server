@@ -21,6 +21,8 @@ name = @NAME@
 # Who gets in, and what they can do
 # allowlist = true
 # max-per-ip = 4
+# opentruck.xyz/map shows your server, also with an allowlist. "minimal" shows only how many are on, false nothing
+# public-map = false
 # prop-roles = ["owner", "admin"]
 
 # Time and weather

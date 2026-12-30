@@ -66,6 +66,7 @@ TRAILER_B = struct.Struct('<3d4f')        # 40
 ACC_H = struct.Struct('<IBBBB')           # 8
 INFO_REQ, INFO = 0x08, 0x09
 TRAFFIC_CREATE, TRAFFIC_STATE, TRAFFIC_REMOVE, TRAFFIC_OWNER = 0x19, 0x1a, 0x1b, 0x1c
+MAP_SHARE = 0x76
 TCREATE_B = struct.Struct('<IBB')         # 6, then count x (u8 len, path)
 TSTATE_H = struct.Struct('<IB')           # 5, then count x TCAR_B
 TCAR_B = struct.Struct('<I3i4hHI')        # 30
@@ -330,6 +331,8 @@ class Client:
             self.tflags = tflags
             if not getattr(self, 'legacy', False):
                 self.send(TRAFFIC_OWNER, bytes([self.ext.caps() if self.ext else 1]))  # TC_SHARED (+ TC_HANDOVER)
+            if getattr(self, 'map', None):
+                self.send(MAP_SHARE, bytes([self.map == 'on']))
             if len(b) >= 6:  # newer servers: u16 state_hz (server --hz / `hz <n>`)
                 hz = struct.unpack_from('<H', b, 4)[0]
                 if 1 <= hz <= 60 and hz != self.state_hz:
@@ -508,6 +511,7 @@ def main():
     ap.add_argument('--port', type=int, default=DEFAULT_PORT)
     ap.add_argument('--name', default='fake%d' % random.randint(1, 999))
     ap.add_argument('--game', choices=['ats', 'ets2'], help='game byte in JOIN (default: none, an old client = ATS)')
+    ap.add_argument('--map', choices=['on', 'off'], help='may we be on the public map (MAP_SHARE; default: not sent, an old client)')
     ap.add_argument('--duration', type=float, default=0, help='seconds, 0 = until Ctrl+C')
     ap.add_argument('--rebind-after', type=float, default=0,
                     help='test: after N s switch to a new socket (new port) and rejoin with the same nonce, like a core hot reload')
@@ -568,6 +572,7 @@ def main():
     cl = Client(a.host, a.port, a.name)
     if a.game: cl.game = {'ats': 0, 'ets2': 1}[a.game]
     cl.legacy = a.legacy
+    cl.map = a.map
     cl.t_owncount = {}
     if not a.legacy:  # handover messages (logs renames; takes part only with --mirror / --accept)
         cl.ext = TrafficExt(cl, mirror=a.mirror, delay=a.mirror_delay, accept=a.accept, center=getattr(a, 'center', None),

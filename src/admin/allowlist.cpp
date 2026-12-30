@@ -50,6 +50,7 @@ static void allowlist_save() {
         return;
     }
     fprintf(out, "# opentruck allowlist: <player key> <name>, one per line (the server writes this file again on allow / disallow)\n");
+    fprintf(out, "# this server is on opentruck.xyz/map too, --public-map off takes it down\n");
     for (auto &entry : g_allowed) fprintf(out, "%s %s\n", entry.first.c_str(), entry.second.c_str());
     bool ok = !ferror(out);
     fclose(out);

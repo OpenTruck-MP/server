@@ -34,6 +34,7 @@ struct player_slot {
     uint8_t traffic_mode = otp::TM_OFF;  // --traffic auto: the traffic setting last sent to this player
     bool traffic_shared = false;         // sent TC_SHARED: gets every player's traffic under --traffic shared
     uint8_t traffic_caps = 0;            // the otp::TC_* it sent (TC_HANDOVER: takes and gives away cars, traffic_handover.cpp)
+    bool on_map = false;                 // its last MAP_SHARE: may be on the public map (mapfeed.cpp)
     uint8_t state_flags = 0;
     double pos[3] = {};
     float speed = 0;
@@ -109,6 +110,13 @@ void ghost_release(const std::string &plugin);
 bool ghost_get(uint16_t id);
 bool ghost_set(const player_slot &player, bool ghost, const char *why);  // false unless a plugin owns the policy
 void ghost_player_left(const player_slot &player);
+
+// ---- mapfeed.cpp: the public map on opentruck.xyz/map (docs/04 "Public map") ----
+bool mapfeed_set(const char *value);                       // --public-map on | minimal | off | <address>; false = bad
+void mapfeed_start(const char *bind_ip);                   // on by default, except when only this PC can join
+void mapfeed_tick();
+void mapfeed_stop();                                       // tells the site we're gone
+void on_map_share(player_slot &sender, const uint8_t *body, int body_len);
 
 // ---- mapstyle.cpp: players' dots on the world map / minimap, set by plugins (docs/18 "Map dots"; default blue, shown) ----
 void send_map_style_maybe(const sockaddr_in &to);  // on join + every 5 s, once a plugin has ever set a style

@@ -59,6 +59,7 @@ static std::vector<option> option_table(server_options *o) {
         {"game", "ats|ets2", [](const std::string &v) { const games::game_t *game = games::find(v.c_str()); return game && (g_game = game->id, true); }},
         {"auth", "required|optional", [](const std::string &v) { return g_auth_required = v == "required", g_auth_required || v == "optional"; }},
         {"allowlist", "on|off", [](const std::string &v) { return on_off(v, &g_allowlist_on); }},
+        {"public-map", "on, minimal, off or an address", [](const std::string &v) { return mapfeed_set(v.c_str()); }},
         {"password", "1 to 64 characters: English letters, digits, spaces and signs", [](const std::string &v) { return password_set(v); }},
         {"prop-roles", "roles with commas between, or all", [](const std::string &v) { return g_prop_roles = v, true; }},
         {"hz", "1..60", [](const std::string &v) { int hz; return whole(v, 1, otp::MAX_STATE_HZ, &hz) && (g_state_hz = (uint16_t)hz, true); }},
@@ -121,6 +122,8 @@ static void usage() {
            "  --plugins: Luau plugin folder (default: plugins next to the exe) or off (Plugins-Plan.md, docs/18)\n"
            "  --companies: job point table for ot.jobs.nearest (default: companies.txt next to the exe, docs/11;\n"
            "               companies_ets2.txt with --game ets2)\n"
+           "  --public-map: on (default) shows this server and its players on opentruck.xyz/map, minimal only how many are on,\n"
+           "                off nothing\n"
            "  --game: ats (default) or ets2; clients of the other game are refused\n"
            "  --cmd: the file that takes admin commands (default: server_cmd.txt next to the exe)\n"
            "  --api-stub <dir>: write the plugin IDE typings (opentruck.luau, opentruck.d.luau) there and exit\n",
