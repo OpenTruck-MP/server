@@ -61,9 +61,11 @@ void on_info_req(const sockaddr_in &from, const uint8_t *body, int body_len) {
                               (rule_get(otp::RULE_FUEL) > 0 ? otp::IF_FUEL : 0) | (rule_get(otp::RULE_SPEED_LIMIT) > 0 ? otp::IF_SPEED_LIMIT : 0));
     std::string reply((const char *)&info, sizeof info);
     reply += name;
-    const std::string &description = may_be_long(from, body_len, reply.size() + 4 + g_description.size()) ? g_description : std::string();
+    const std::string &description = may_be_long(from, body_len, reply.size() + 8 + g_description.size()) ? g_description : std::string();
     for (uint8_t byte : {(uint8_t)g_game, flags, g_mode, (uint8_t)description.size()}) reply += (char)byte;
     reply += description;
+    uint32_t more = (secure_on() ? otp::IM_SECURE : 0) | (g_secure_only ? otp::IM_SECURE_ONLY : 0);
+    reply.append((const char *)&more, sizeof more);
     send_msg(from, otp::INFO, 0, reply.data(), (int)reply.size());
     if (g_verbose) log_line("info request from %s", addr_str(from));
 }

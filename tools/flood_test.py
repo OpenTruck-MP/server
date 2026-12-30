@@ -99,10 +99,11 @@ def test_info():
     short = ask(s, 4, 20)
     check(len(short) == 20 and all(b[3] == INFO and b[12 + 9:].startswith(b'n' * 64) for b in short), 'info: short requests all get an answer')
     check([text.encode() in b for b in short] == [True] * 10 + [False] * 10, 'info: the first ten with the description')
-    check(all(b[-1] == 0 and len(b) == 12 + 9 + 64 + 4 for b in short[10:]), 'info: the others say it has none')
+    check(all(b[-5] == 0 and len(b) == 12 + 9 + 64 + 8 for b in short[10:]), 'info: the others say it has none')
     t = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     t.bind(('127.5.5.6', 0))
     t.settimeout(0.5)
+    check(struct.unpack('<I', short[0][-4:])[0] == 1, 'info: says it has the secure login')
     long = ask(t, 240, 20)
     check(len(long) == 20 and all(text.encode() in b and len(b) <= 252 for b in long), 'info: a filled up one always gets everything, never more than it sent')
 

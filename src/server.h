@@ -615,7 +615,7 @@ void on_join(const sockaddr_in &from, const uint8_t *body, int body_len);
 // Under --auth required a JOIN only waits: nobody sees the player and nothing is relayed until AUTH_PROOF checks out.
 extern bool g_auth_required;  // --auth required|optional
 extern bool g_slow_parked;    // --slow-parked on|off (parked.cpp)
-extern int g_max_per_ip;      // --max-per-ip: sessions per IP address, waiting ones included (0 = no limit)
+extern int g_max_per_ip;      // --max-per-ip: players per IP address, 0 = no limit. Who is still logging in has a limit of its own
 extern int g_near_m;          // --near: trucks further apart hear from each other every 2 s. 0 = always the full rate
 bool on_waiting_packet(const sockaddr_in &from, uint8_t *packet, int len);  // false: not from a waiting player
 void waiting_tick();  // 100 ms: challenge again, time out
