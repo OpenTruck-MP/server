@@ -187,10 +187,12 @@ int l_remove(lua_State *L) {
     lua_pushboolean(L, prop_remove_by((uint32_t)luaL_checkinteger(L, 1), plugin_of(L)->id));
     return 1;
 }
-void push_prop(lua_State *L, uint32_t id, const prop_spec &spec, const std::string &owner, uint16_t player) {
+void push_common(lua_State *L, uint32_t id, const prop_spec &spec) {  // what Prop and PropRequest share
     lua_createtable(L, 0, 12);
-    lua_pushinteger(L, id);
-    lua_setfield(L, -2, "id");
+    if (id) {
+        lua_pushinteger(L, id);
+        lua_setfield(L, -2, "id");
+    }
     lua_pushstring(L, spec.path.c_str());
     lua_setfield(L, -2, "model");
     for (int i = 0; i < 3; i++) {
@@ -203,6 +205,15 @@ void push_prop(lua_State *L, uint32_t id, const prop_spec &spec, const std::stri
     lua_setfield(L, -2, "light");
     lua_pushboolean(L, spec.solid);
     lua_setfield(L, -2, "solid");
+    if (spec.attached) {
+        lua_pushinteger(L, spec.attach.player);
+        lua_setfield(L, -2, "attachedTo");
+        lua_pushstring(L, PARTS[spec.attach.part < std::size(PARTS) ? spec.attach.part : 0]);
+        lua_setfield(L, -2, "part");
+    }
+}
+void push_prop(lua_State *L, uint32_t id, const prop_spec &spec, const std::string &owner, uint16_t player) {
+    push_common(L, id, spec);
     lua_pushstring(L, owner.c_str());
     lua_setfield(L, -2, "owner");
     lua_pushinteger(L, player);
@@ -212,12 +223,6 @@ void push_prop(lua_State *L, uint32_t id, const prop_spec &spec, const std::stri
     if (!spec.layout.empty()) {
         lua_pushstring(L, spec.layout.c_str());
         lua_setfield(L, -2, "layout");
-    }
-    if (spec.attached) {
-        lua_pushinteger(L, spec.attach.player);
-        lua_setfield(L, -2, "attachedTo");
-        lua_pushstring(L, PARTS[spec.attach.part < std::size(PARTS) ? spec.attach.part : 0]);
-        lua_setfield(L, -2, "part");
     }
 }
 int l_get(lua_State *L) {
@@ -257,6 +262,10 @@ int l_unload_layout(lua_State *L) {
     lua_pushinteger(L, props_layout_unload(luaL_checkstring(L, 1), plugin_of(L)->id));
     return 1;
 }
+int l_allowed(lua_State *L) {
+    lua_pushboolean(L, prop_model_ok(luaL_checkstring(L, 1)));
+    return 1;
+}
 const sub_fn PROPS[] = {
     {"spawn", l_spawn, "(prop: PropSpec) -> (number?, string?)",
      "Places a model for everyone. Returns its id, or nil and why. Players can't move or delete your props. Without "
@@ -268,6 +277,9 @@ const sub_fn PROPS[] = {
     {"remove", l_remove, "(id: number) -> boolean", "Removes one of your props. false if it isn't yours or is gone."},
     {"get", l_get, "(id: number) -> Prop?", "Any prop on the server (players' too), or nil."},
     {"list", l_list, "() -> { Prop }", "Every prop on the server (players' and plugins')."},
+    {"allowed", l_allowed, "(model: string) -> boolean",
+     "Whether players may place this model: false when the host has a list (_prop_models.txt) and it isn't on it. Your own "
+     "props aren't checked, so ask this before placing what a player picked."},
     {"loadLayout", l_load_layout, "(name: string) -> (number?, string?)",
      "Puts <layouts>/<name>.props in the world as your props and keeps that file in step: spawn{save = true, layout = name} "
      "adds to it, update/remove change it (written 2 s after a change). A layout that doesn't exist yet starts empty. "
@@ -302,7 +314,12 @@ void props_api_types(api_doc *doc) {
                           "{ model: string?, x: number?, y: number?, z: number?, heading: number?, pitch: number?, "
                           "roll: number?, look: string?, variant: string?, light: PropLight?, solid: boolean?, attach: (PropAttach | false)?, "
                           "save: boolean? }",
-                          "ot.props.update: the fields to change."});
+                          "ot.props.update: the fields to change. onPropPlace can return it too (save does nothing there)."});
+    doc->types.push_back({"PropRequest",
+                          "{ id: number?, model: string, x: number, y: number, z: number, heading: number, light: PropLight, "
+                          "solid: boolean, attachedTo: number?, part: string? }",
+                          "What a player wants to place (onPropPlace). id is the prop they are changing, nil for a new one. "
+                          "ot.props.get(id) still gives it as it was."});
     doc->types.push_back({"Prop",
                           "{ id: number, model: string, x: number, y: number, z: number, heading: number, light: PropLight, solid: boolean, "
                           "owner: string, placedBy: number, saved: boolean, layout: string?, attachedTo: number?, "
@@ -315,3 +332,52 @@ void build_props_api(lua_State *L, api_doc *doc) {
     add_table(L, doc, "props", "World props, models placed for everyone (docs/07, docs/18 \"Props\").", PROPS, std::size(PROPS));
 }
 }  // namespace plugin_host
+
+using namespace plugin_host;
+
+bool plugins_prop_place(const player_slot &player, uint32_t id, prop_spec *spec, std::string *reason) {
+    bool keep = true, answered = true;
+    uint16_t player_id = player.id;  // a handler may kick them
+    uint32_t nonce = player.nonce;
+    std::string name = player.name;
+    plugins_each_handler(
+        EV_PROP_PLACE,
+        [&](plugin &, lua_State *T) {
+            keep &= answered;  // the handler before this one had an error
+            answered = false;
+            push_player(T, player_id, nonce, name);
+            push_common(T, id, *spec);
+            return 2;
+        },
+        [&](plugin &p, lua_State *T) {
+            answered = true;
+            bool refused = lua_isboolean(T, -1) && !lua_toboolean(T, -1);
+            if (lua_type(T, -1) == LUA_TSTRING) {
+                size_t len;
+                const char *text = lua_tolstring(T, -1, &len);
+                *reason = clean_text(text, len);
+                refused = true;
+            } else if (lua_istable(T, -1)) {
+                prop_spec changed = *spec;
+                int ref = lua_ref(T, -1);
+                bool ok = plugins_run(p, "onPropPlace's result", [&](lua_State *L) {  // a protected call: reading it can run plugin code
+                    lua_settop(L, 0);
+                    lua_getref(L, ref);
+                    lua_unref(L, ref);
+                    read_fields(L, 1, &changed, false);
+                    std::string err;
+                    if (!prop_spec_ok(changed, &err)) luaL_error(L, "%s", err.c_str());
+                });
+                if (ok) {
+                    changed.save = spec->save;
+                    *spec = changed;
+                } else {
+                    refused = true;
+                }
+            }
+            if (refused) log_line("[%s] refused a prop from %s: %s", p.id.c_str(), name.c_str(), spec->path.c_str());
+            keep &= !refused;
+            return keep;
+        });
+    return keep && answered;
+}

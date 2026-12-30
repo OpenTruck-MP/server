@@ -80,6 +80,7 @@ python tools/permission_test.py
 python tools/settings_test.py
 python tools/time_test.py
 python tools/bus_test.py
+python tools/place_test.py
 python tools/tick_test.py
 ```
 

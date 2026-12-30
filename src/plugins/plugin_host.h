@@ -23,7 +23,8 @@ constexpr size_t MAX_TIMERS = 1000;
 // generated typings (typings.cpp). Names are static: Luau keeps the debug-name pointer.
 enum event_id {
     EV_LOAD, EV_UNLOAD, EV_TICK, EV_PLAYER_JOIN, EV_PLAYER_LEAVE, EV_JOIN_REQUEST, EV_WEATHER_ROLL, EV_POSITIONS, EV_PAUSE,
-    EV_RESUME, EV_CHAT, EV_CLIENT_MESSAGE, EV_CONTACT, EV_ZONE_ENTER, EV_ZONE_EXIT, EV_SHUTDOWN, EV_PLUGIN_SHUTDOWN, EV_COUNT
+    EV_RESUME, EV_CHAT, EV_CLIENT_MESSAGE, EV_CONTACT, EV_ZONE_ENTER, EV_ZONE_EXIT, EV_SHUTDOWN, EV_PLUGIN_SHUTDOWN, EV_PROP_PLACE,
+    EV_COUNT
 };
 struct event_info {
     const char *name, *handler, *doc;
@@ -68,6 +69,10 @@ inline const event_info EVENTS[EV_COUNT] = {
     {"onPluginShutdown", "(self: boolean, id: string) -> ()",
      "A plugin is about to unload or reload. self is true when it is this one (onUnload comes next), id is its plugin id. A plugin "
      "that is stopped for errors doesn't hear about itself."},
+    {"onPropPlace", "(p: Player, prop: PropRequest) -> (boolean | string | PropChanges)?",
+     "A player places a prop, or moves or changes one (prop.id is set then). Only for players --prop-roles allows, not for props "
+     "that plugins or layouts place. Return nothing (or true) to allow it, false to refuse, a string to refuse and tell them "
+     "why, or a table with the fields to change. An error refuses it. Handlers chain: each sees the prop as the ones before left it."},
 };
 // remove_reason (otp.h) as plugins see it; LeaveReason in the typings.
 inline const char *const LEAVE_REASONS[] = {"left", "timeout", "replaced", "shutdown", "kicked", "banned"};

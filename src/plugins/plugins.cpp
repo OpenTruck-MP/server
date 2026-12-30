@@ -396,7 +396,7 @@ void plugin_host::plugins_each_handler(event_id event, const std::function<int(p
             lua_settop(p.T, 0);
             lua_getref(p.T, ref);
             if (call(p, push(p, p.T), 1, EVENTS[event].name)) more = result(p, p.T);
-            lua_settop(p.T, 0);
+            if (p.L) lua_settop(p.T, 0);  // result() may run plugin code, and unload it for errors
         }
         finish(p);
         if (!more) break;

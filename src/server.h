@@ -173,6 +173,9 @@ void on_prop_set(player_slot &sender, const uint8_t *body, int body_len);
 void on_prop_remove(player_slot &sender, const uint8_t *body, int body_len);
 void on_prop_layout(player_slot &sender, const uint8_t *body, int body_len);
 void props_player_left(uint16_t id);
+void prop_models_load();  // props_rules.cpp: <layouts>\_prop_models.txt, the models players may place
+void prop_models_tick();  // reads it again when it changed
+bool prop_model_ok(const std::string &path);  // players may place this model
 std::string layout_path(const std::string &name);
 bool layout_write(const std::string &file, size_t *count, const std::string *only_layout = nullptr);  // only_layout "" = autosave set
 int layout_read(const std::string &file);
@@ -188,6 +191,7 @@ struct prop_spec {  // a prop as plugins make it (ot.props): model path, world p
     bool save = false;   // in layouts / the autosave, kept when the plugin unloads
     std::string layout;  // with save: "" = the autosave, else the plugin's own <layouts>\<layout>.props (must be loaded)
 };
+bool prop_spec_ok(const prop_spec &spec, std::string *err);
 uint32_t prop_spawn(const prop_spec &spec, const std::string &plugin, std::string *err);  // id, 0 = refused (*err)
 bool prop_update(uint32_t id, const prop_spec &spec, const std::string &plugin, std::string *err);  // sent at the next tick
 bool prop_get(uint32_t id, prop_spec *spec, std::string *plugin, uint16_t *owner);
@@ -384,6 +388,8 @@ void on_plugin_msg(player_slot &sender, const uint8_t *body, int body_len);
 void on_plugin_ack(player_slot &sender, const uint8_t *body, int body_len);
 void bundles_player_left(uint16_t id);
 bool plugins_write_typings(const std::string &dir);  // --api-stub <dir>: opentruck.luau + opentruck.d.luau (typings.cpp)
+// A player places (id 0) or moves a prop: onPropPlace may refuse it (false, *reason for the player, can be empty) or change *spec.
+bool plugins_prop_place(const player_slot &player, uint32_t id, prop_spec *spec, std::string *reason);
 // Chat seam (chat.cpp calls these; onChat/onCommand events come later). false = drop the line; may rewrite *text.
 bool plugins_chat(const player_slot &player, std::string *text);
 // A native weather roll: plugins may change *rain / *minutes (onWeatherRoll). true = a plugin changed it.

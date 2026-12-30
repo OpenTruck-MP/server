@@ -58,6 +58,35 @@ bool props_allowed(player_slot &sender) {
     }
     return false;
 }
+static bool attach_ok(const otp::prop_attach &attach) {
+    bool ok = attach.part >= otp::PP_TRUCK && attach.part <= otp::PP_TRAILER;
+    for (float v : attach.off) ok &= isfinite(v) && fabsf(v) <= otp::MAX_ATTACH_OFF;
+    for (float v : attach.q) ok &= isfinite(v) != 0;
+    return ok;
+}
+static std::string path_of(const server_prop &prop) {
+    otp::prop_body prop_msg;
+    memcpy(&prop_msg, prop.body.data(), sizeof prop_msg);
+    return std::string((const char *)prop.body.data() + sizeof prop_msg, prop_msg.path_len);
+}
+static void spec_to_body(uint32_t id, const prop_spec &spec, std::vector<uint8_t> *body) {
+    otp::prop_body prop_msg = {};
+    prop_msg.id = id;
+    memcpy(prop_msg.pos, spec.pos, sizeof prop_msg.pos);
+    memcpy(prop_msg.q, spec.q, sizeof prop_msg.q);
+    prop_msg.look = spec.look;
+    prop_msg.variant = spec.variant;
+    prop_msg.flags = (uint8_t)((spec.attached ? otp::PF_ATTACHED : 0) | (spec.light << otp::PF_LIGHT_SHIFT) |
+                               (spec.solid ? otp::PF_SOLID : 0));
+    prop_msg.path_len = (uint8_t)spec.path.size();
+    body->assign((const uint8_t *)&prop_msg, (const uint8_t *)&prop_msg + sizeof prop_msg);
+    body->insert(body->end(), spec.path.begin(), spec.path.end());
+    if (spec.attached) {
+        otp::prop_attach attach = spec.attach;
+        attach.pad = 0;
+        body->insert(body->end(), (const uint8_t *)&attach, (const uint8_t *)&attach + sizeof attach);
+    }
+}
 void on_prop_set(player_slot &sender, const uint8_t *body, int body_len) {
     otp::prop_body prop_msg;
     if (body_len < (int)sizeof prop_msg) return;
@@ -75,50 +104,70 @@ void on_prop_set(player_slot &sender, const uint8_t *body, int body_len) {
         if (!isfinite(prop_msg.pos[i])) return;
     for (int i = 0; i < 4; i++)
         if (!isfinite(prop_msg.q[i])) return;
-    server_prop *prop;
     bool created = prop_msg.id == 0;
+    std::string old_path;
     if (created) {
         if (g_props.size() >= otp::MAX_PROPS) {
             log_line("player %u: prop refused (limit %d)", sender.id, otp::MAX_PROPS);
             return;
         }
-        g_props.push_back({g_next_prop_id++, sender.id, {}, "", true});
-        prop = &g_props.back();
-        prop_msg.id = prop->id;
-    } else if (!(prop = find_prop(prop_msg.id))) {
+    } else if (const server_prop *prop = find_prop(prop_msg.id)) {
+        if (!prop->plugin.empty()) {
+            log_line("player %u: prop %u belongs to plugin %s; not moved", sender.id, prop->id, prop->plugin.c_str());
+            return;
+        }
+        old_path = path_of(*prop);
+    } else {
         return;  // removed meanwhile
-    } else if (!prop->plugin.empty()) {
-        log_line("player %u: prop %u belongs to plugin %s; not moved", sender.id, prop->id, prop->plugin.c_str());
+    }
+    prop_spec spec;
+    spec.path.assign((const char *)body + sizeof prop_msg, prop_msg.path_len);
+    memcpy(spec.pos, prop_msg.pos, sizeof spec.pos);
+    memcpy(spec.q, prop_msg.q, sizeof spec.q);
+    spec.look = prop_msg.look;
+    spec.variant = prop_msg.variant;
+    spec.light = (prop_msg.flags & otp::PF_LIGHT_MASK) >> otp::PF_LIGHT_SHIFT;
+    if (spec.light > otp::PL_NOT_BEACONS) spec.light = 0;
+    spec.solid = (prop_msg.flags & otp::PF_SOLID) != 0;
+    // attachment block (docs/07 "Attachment"): kept only when valid and the target player is here; else a world prop
+    if ((prop_msg.flags & otp::PF_ATTACHED) && body_len >= (int)(sizeof prop_msg + prop_msg.path_len + sizeof spec.attach)) {
+        memcpy(&spec.attach, body + sizeof prop_msg + prop_msg.path_len, sizeof spec.attach);
+        spec.attached = attach_ok(spec.attach);
+        if (spec.attached && !find_player(spec.attach.player)) {
+            log_line("player %u: prop attached to absent player %u; kept as a world prop", sender.id, spec.attach.player);
+            spec.attached = false;
+        }
+    }
+    std::string reason;
+    uint16_t sender_id = sender.id;
+    bool listed = spec.path == old_path || prop_model_ok(spec.path);
+    if (!listed) reason = "This server doesn't allow that model.";
+    bool allowed = listed && plugins_prop_place(sender, prop_msg.id, &spec, &reason);
+    if (!sender.used || sender.id != sender_id) return;  // a plugin kicked them
+    server_prop *prop = created ? nullptr : find_prop(prop_msg.id);  // again: a plugin may have changed the list
+    if (!allowed) {
+        log_line("player %u '%s': prop refused: %s", sender.id, sender.name.c_str(), spec.path.c_str());
+        if (prop) send_prop(sender.addr, *prop);  // put it back on their side
+        if (!reason.empty() && now_ms() - sender.last_prop_refusal_ms > 1000) {  // moving one sends many of these
+            sender.last_prop_refusal_ms = now_ms();
+            chat_system(sender, reason);
+        }
         return;
     }
-    // attachment block (docs/07 "Attachment"): kept only when valid and the target player is here; else a world prop
-    otp::prop_attach attach = {};
-    bool attached = false;
-    if ((prop_msg.flags & otp::PF_ATTACHED) && body_len >= (int)(sizeof prop_msg + prop_msg.path_len + sizeof attach)) {
-        memcpy(&attach, body + sizeof prop_msg + prop_msg.path_len, sizeof attach);
-        attached = attach.part >= otp::PP_TRUCK && attach.part <= otp::PP_TRAILER;
-        for (float v : attach.off) attached &= isfinite(v) && fabsf(v) <= otp::MAX_ATTACH_OFF;
-        for (float v : attach.q) attached &= isfinite(v) != 0;
-        bool target_here = false;
-        for (auto &other : g_players) target_here |= other.used && other.id == attach.player;
-        if (attached && !target_here)
-            log_line("player %u: prop attached to absent player %u; kept as a world prop", sender.id, attach.player);
-        attached &= target_here;
-        attach.pad = 0;
+    if (created) {
+        if (g_props.size() >= otp::MAX_PROPS) return;
+        g_props.push_back({g_next_prop_id++, sender.id, {}, "", true});
+        prop = &g_props.back();
+    } else if (!prop) {
+        return;
     }
-    uint8_t light = (prop_msg.flags & otp::PF_LIGHT_MASK) >> otp::PF_LIGHT_SHIFT;
-    if (light > otp::PL_NOT_BEACONS) light = 0;
-    prop_msg.flags = (uint8_t)((attached ? otp::PF_ATTACHED : 0) | (light << otp::PF_LIGHT_SHIFT) | (prop_msg.flags & otp::PF_SOLID));
-    prop->body.assign((const uint8_t *)&prop_msg, (const uint8_t *)&prop_msg + sizeof prop_msg);
-    prop->body.insert(prop->body.end(), body + sizeof prop_msg, body + sizeof prop_msg + prop_msg.path_len);
-    if (attached) prop->body.insert(prop->body.end(), (const uint8_t *)&attach, (const uint8_t *)&attach + sizeof attach);
-    log_line("prop %u %s by player %u '%s': %.*s at (%.1f, %.1f, %.1f)", prop->id, created ? "created" : "moved", sender.id,
-             sender.name.c_str(), prop_msg.path_len, (const char *)body + sizeof prop_msg, prop_msg.pos[0], prop_msg.pos[1],
-             prop_msg.pos[2]);
-    if (attached)
-        log_line("prop %u attached to player %u's %s, offset (%.2f, %.2f, %.2f)", prop->id, attach.player,
-                 attach.part == otp::PP_TRUCK ? "truck" : attach.part == otp::PP_CABIN ? "cabin" : "trailer", attach.off[0],
-                 attach.off[1], attach.off[2]);
+    spec_to_body(prop->id, spec, &prop->body);
+    log_line("prop %u %s by player %u '%s': %s at (%.1f, %.1f, %.1f)", prop->id, created ? "created" : "moved", sender.id,
+             sender.name.c_str(), spec.path.c_str(), spec.pos[0], spec.pos[1], spec.pos[2]);
+    if (spec.attached)
+        log_line("prop %u attached to player %u's %s, offset (%.2f, %.2f, %.2f)", prop->id, spec.attach.player,
+                 spec.attach.part == otp::PP_TRUCK ? "truck" : spec.attach.part == otp::PP_CABIN ? "cabin" : "trailer",
+                 spec.attach.off[0], spec.attach.off[1], spec.attach.off[2]);
     props_changed();
     for (auto &other : g_players)
         if (other.used) send_prop(other.addr, *prop);
@@ -185,7 +234,7 @@ void on_prop_remove(player_slot &sender, const uint8_t *body, int body_len) {
 // ---- plugin props (ot.props, docs/18 "Props") ----
 // Validated like a player's PROP_SET. Moves are batched: a changed prop goes out with the next props_tick (100 ms).
 static std::vector<uint32_t> g_props_to_send;
-static bool spec_ok(const prop_spec &spec, std::string *err) {
+bool prop_spec_ok(const prop_spec &spec, std::string *err) {
     if (spec.path.empty() || spec.path.size() > otp::MAX_PROP_PATH || spec.path[0] != '/') {
         *err = "model must be a game path starting with / (<= 160 chars)";
         return false;
@@ -207,10 +256,7 @@ static bool spec_ok(const prop_spec &spec, std::string *err) {
         return false;
     }
     if (spec.attached) {
-        bool ok = spec.attach.part >= otp::PP_TRUCK && spec.attach.part <= otp::PP_TRAILER;
-        for (float v : spec.attach.off) ok &= isfinite(v) && fabsf(v) <= otp::MAX_ATTACH_OFF;
-        for (float v : spec.attach.q) ok &= isfinite(v) != 0;
-        if (!ok) {
+        if (!attach_ok(spec.attach)) {
             *err = "bad attachment (offsets within 30 m)";
             return false;
         }
@@ -222,26 +268,8 @@ static bool spec_ok(const prop_spec &spec, std::string *err) {
     }
     return true;
 }
-static void spec_to_body(uint32_t id, const prop_spec &spec, std::vector<uint8_t> *body) {
-    otp::prop_body prop_msg = {};
-    prop_msg.id = id;
-    memcpy(prop_msg.pos, spec.pos, sizeof prop_msg.pos);
-    memcpy(prop_msg.q, spec.q, sizeof prop_msg.q);
-    prop_msg.look = spec.look;
-    prop_msg.variant = spec.variant;
-    prop_msg.flags = (uint8_t)((spec.attached ? otp::PF_ATTACHED : 0) | (spec.light << otp::PF_LIGHT_SHIFT) |
-                               (spec.solid ? otp::PF_SOLID : 0));
-    prop_msg.path_len = (uint8_t)spec.path.size();
-    body->assign((const uint8_t *)&prop_msg, (const uint8_t *)&prop_msg + sizeof prop_msg);
-    body->insert(body->end(), spec.path.begin(), spec.path.end());
-    if (spec.attached) {
-        otp::prop_attach attach = spec.attach;
-        attach.pad = 0;
-        body->insert(body->end(), (const uint8_t *)&attach, (const uint8_t *)&attach + sizeof attach);
-    }
-}
 uint32_t prop_spawn(const prop_spec &spec, const std::string &plugin, std::string *err) {
-    if (!spec_ok(spec, err)) return 0;
+    if (!prop_spec_ok(spec, err)) return 0;
     if (g_props.size() >= otp::MAX_PROPS) {
         *err = "the server has the most props it can send (" + std::to_string(otp::MAX_PROPS) + ")";
         return 0;
@@ -265,7 +293,7 @@ bool prop_update(uint32_t id, const prop_spec &spec, const std::string &plugin, 
         *err = "no such prop of this plugin";
         return false;
     }
-    if (!spec_ok(spec, err)) return false;
+    if (!prop_spec_ok(spec, err)) return false;
     spec_to_body(id, spec, &prop->body);
     if (prop->save) prop_saved_changed(*prop);  // also when it stops being saved: rewrite without it
     prop->save = spec.save;

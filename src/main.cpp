@@ -645,6 +645,7 @@ int main(int argc, char **argv) {
     bans_load();
     roles_load();
     allowlist_load();
+    prop_models_load();
     mutes_load();
     g_start_ms = now_ms();
     token_load(admin_token);
@@ -722,6 +723,7 @@ int main(int argc, char **argv) {
             bans_tick();
             roles_tick();
             allowlist_tick();
+            prop_models_tick();
             traffic_pick_owner();
             traffic_auto_tick();
             traffic_handover_tick(traffic_shared_on());
