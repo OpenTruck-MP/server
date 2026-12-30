@@ -2,7 +2,7 @@
 //   GET  /api/status    server, world (time, weather, traffic), net counters, process CPU/RAM, counts
 //   GET  /api/players   [{id, name, ip, port, online_s, state, x, y, z, speed_ms, paused, trailer, state_age_s, key, role,
 //                         parked, q, vel, rpm, drive, trailer_pos, traffic, ghost, muted, heard_s, states, relayed, colours}]
-//   GET  /api/bans | /api/mutes | /api/jobs | /api/plugins | /api/props | /api/roles | /api/sessions | /api/cities
+//   GET  /api/bans | /api/mutes | /api/jobs | /api/plugins | /api/zones | /api/props | /api/roles | /api/sessions | /api/cities
 //   GET  /api/modlog | /api/reports   newest first (modlog.cpp, reports.cpp)
 //   GET  /api/log?after=<seq> | /api/chat?after=<seq>   lines newer than seq
 //   POST /api/kick     id, reason
@@ -155,6 +155,14 @@ static std::string mutes_json() {
                 ",\"left_s\":" + json_int((long long)(mute.left_ms / 1000)) + "}";
     return json + "]";
 }
+static std::string zones_json() {
+    std::string json = "[";
+    for (auto &z : host_zones())
+        json += (json.size() > 1 ? "," : "") + std::string("{\"name\":") + json_str(z.name) + ",\"x\":" + json_num(z.x) + ",\"z\":" + json_num(z.z) +
+                ",\"r\":" + json_num(z.r) + ",\"ghost\":" + json_bool(z.ghost) + ",\"enter\":" + json_str(z.enter) + ",\"leave\":" + json_str(z.leave) +
+                ",\"players\":" + json_int(z.players) + "}";
+    return json + "]";
+}
 static std::string cities_json() {  // one point per city (the mean of its company points), for the map
     struct sum {
         double x = 0, z = 0;
@@ -191,7 +199,7 @@ bool api_handle(bool get, bool post, const std::string &path, std::map<std::stri
         return true;
     };
     static const char *const get_routes[] = {"/api/status", "/api/players", "/api/bans",  "/api/mutes", "/api/jobs",
-                                             "/api/plugins", "/api/props",  "/api/roles", "/api/sessions", "/api/cities",
+                                             "/api/plugins", "/api/zones", "/api/props",  "/api/roles", "/api/sessions", "/api/cities",
                                              "/api/log",    "/api/chat",   "/api/modlog", "/api/reports"};
     static const char *const post_routes[] = {"/api/kick", "/api/ban", "/api/unban", "/api/update", "/api/cmd"};
     bool is_get = false, is_post = false;
@@ -217,6 +225,7 @@ bool api_handle(bool get, bool post, const std::string &path, std::map<std::stri
     if (path == "/api/mutes") return ok(mutes_json());
     if (path == "/api/jobs") return ok(jobs_json());
     if (path == "/api/plugins") return ok(plugins_json());
+    if (path == "/api/zones") return ok(zones_json());
     if (path == "/api/props") return ok(props_json());
     if (path == "/api/roles") return ok(roles_json());
     if (path == "/api/sessions") return ok(activity_sessions_json());

@@ -216,6 +216,7 @@ static bool builtin_command(player_slot &sender, const std::string &cmd, const s
     if (cmd == "help" || cmd == "?") {
         chat_system(sender, "Commands: /msg <player> <text> (also /w, /pm), /report <player> <reason>, /list, /help");
         if (player_can(sender, "server.reports")) chat_system(sender, "For your role: /reports, /reports close <number> [note]");
+        if (player_can(sender, "server.zones")) chat_system(sender, "For your role: /zones, /zone add <name> <radius>");
         std::string more = plugins_command_help();
         if (!more.empty()) chat_system(sender, "Server commands: " + more);
         return true;
@@ -245,6 +246,7 @@ static bool builtin_command(player_slot &sender, const std::string &cmd, const s
         return true;
     }
     if (cmd == "reports") return reports_from_player(sender, args);
+    if (cmd == "zone" || cmd == "zones") return zones_from_player(sender, cmd, args);
     if (cmd == "msg" || cmd == "w" || cmd == "pm" || cmd == "tell") {
         size_t space = args.find(' ');
         std::string who = args.substr(0, space), text = space == std::string::npos ? "" : chat_clean(args.substr(space + 1));

@@ -503,7 +503,7 @@ void build_api(plugin &p, api_doc *doc) {
               "AI traffic in their game now: \"local\" (their own, unsynced) or \"off\" (held at 0).")
         .method("setTraffic", &lua_player::set_traffic, "mode: \"local\" | \"off\"", "boolean",
                 "Sets their AI traffic. Only after ot.traffic.takeOver() (false otherwise, or if they are gone).")
-        .prop("ghost", &lua_player::get_ghost, "boolean", "A ghost by the plugin ghost policy (ot.ghost); false without one.")
+        .prop("ghost", &lua_player::get_ghost, "boolean", "A ghost because a plugin says so (ot.ghost), or in one of the host's ghost zones.")
         .method("setGhost", &lua_player::set_ghost, "ghost: boolean", "boolean",
                 "Makes them a ghost, or solid again, for everyone. Only after ot.ghost.takeOver() (false otherwise, or if gone).")
         .prop("roleColor", &lua_player::get_role_color, "number",

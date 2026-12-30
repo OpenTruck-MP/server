@@ -117,9 +117,24 @@ void send_ghost(const sockaddr_in &to);
 void send_ghost_maybe(const sockaddr_in &to);  // on join + every 5 s, once a plugin has ever owned the policy
 bool ghost_claim(const std::string &plugin);   // false: another plugin has it
 void ghost_release(const std::string &plugin);
-bool ghost_get(uint16_t id);
+bool ghost_get(uint16_t id);                   // by that plugin, or in a ghost zone
+void ghost_zones(const std::vector<uint16_t> &ids);  // who is in one of the host's ghost zones, every tick
 bool ghost_set(const player_slot &player, bool ghost, const char *why);  // false unless a plugin owns the policy
 void ghost_player_left(const player_slot &player);
+
+// ---- host_zones.cpp: the host's own zones, <layouts>\_zones.txt (docs/04 "Host zones") ----
+struct host_zone_info {
+    std::string name;
+    double x = 0, z = 0, r = 0;
+    bool ghost = false;
+    std::string enter, leave;  // texts for who drives in and out
+    int players = 0;           // in it now
+};
+void host_zones_load();
+void host_zones_tick();
+std::vector<host_zone_info> host_zones();
+bool zones_cmd(const char *line);  // zones | zone ...; false = not ours
+bool zones_from_player(player_slot &sender, const std::string &cmd, const std::string &args);  // /zones, /zone; false = they may not
 
 // ---- mapfeed.cpp: the public map on opentruck.xyz/map (docs/04 "Public map") ----
 bool mapfeed_set(const char *value);                       // --public-map on | minimal | off | <address>; false = bad

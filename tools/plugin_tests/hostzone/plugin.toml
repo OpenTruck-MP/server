@@ -1,0 +1,4 @@
+id = "hostzone"
+name = "Host zones test"
+version = "1"
+api = 1

@@ -144,6 +144,7 @@ static void server_cmd(const char *line, const char *by) {
     if (chat_cmd(line)) return;  // say <text> | mute <id> [minutes] | unmute <id, key or ip> | mutes
     if (money_cmd(line)) return;  // money [<id or key>] | money add|set <id or key> <amount>
     if (allowlist_cmd(line)) return;  // allow [<id or key> [name]] | disallow <id or key>
+    if (zones_cmd(line)) return;  // zones | zone add|remove|ghost|enter|leave ...
     if (weather_cmd(line)) return;  // weather [rain|clear [minutes]] | weather chance <0..1>
     if (!strncmp(line, "role", 4) && (line[4] == 0 || line[4] == ' ' || (line[4] == 's' && (line[5] == 0 || line[5] == ' ')))) {
         role_cmd(line);
@@ -252,7 +253,7 @@ static void server_cmd(const char *line, const char *by) {
         log_line("time runs at rate %.2f (a day takes %.1f real hours); --rate keeps it across restarts", rate, 24.0 / rate);
     } else {
         log_line("cmd: unknown '%s' (job post|remove|list, time HH:MM, rate [n], kick, ban, unban, bans, allow [<id|key> [name]], disallow <id|key>, players, plugin list|reload|unload, update [all|<id|name>] "
-                 "[build], say <text>, mute <id> [min], unmute <id|key|ip>, mutes, modlog [text], reports [all], report <n>, report close <n> [note], weather, roles, role, hz)",
+                 "[build], say <text>, mute <id> [min], unmute <id|key|ip>, mutes, modlog [text], reports [all], report <n>, report close <n> [note], weather, zones, zone, roles, role, hz)",
                  line);
     }
 }
@@ -476,6 +477,7 @@ int main(int argc, char **argv) {
     modlog_load();
     reports_load();
     chat_filter_load();
+    host_zones_load();
     g_start_ms = now_ms();
     token_load(opt.admin_token.empty() ? nullptr : opt.admin_token.c_str());
     if (!http_start(opt.http.c_str())) return 1;
@@ -543,6 +545,7 @@ int main(int argc, char **argv) {
             allowlist_tick();
             prop_models_tick();
             chat_filter_tick();
+            host_zones_tick();
             password_tick();
             traffic_pick_owner();
             traffic_auto_tick();

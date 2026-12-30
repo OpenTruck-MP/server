@@ -108,6 +108,7 @@ R"P(<div class="top"><div><h1 id="title">opentruck server</h1><div class="mut" i
 
 <section class="tab" id="t-world"><div class="cards" id="worldcards"></div>
 <h2>Jobs <span class="mut" id="jobcount"></span></h2><div class="wrap"><table><thead><tr><th>ID</th><th>Job</th><th>Hours</th><th>Urgency</th><th>Owner</th><th></th></tr></thead><tbody id="jl"></tbody></table></div>
+<h2>Zones <span class="mut">in _zones.txt, more under Commands</span></h2><div class="wrap"><table><thead><tr><th>Name</th><th>Position</th><th>Radius</th><th>Near</th><th>Ghost</th><th>Driving in</th><th>Driving out</th><th>In it</th><th></th></tr></thead><tbody id="zl"></tbody></table></div>
 <h2>Props <span class="mut" id="propcount"></span></h2><div class="wrap" style="max-height:480px"><table><thead><tr><th>ID</th><th>Model</th><th>Position</th><th>Owner</th><th>Flags</th></tr></thead><tbody id="prl"></tbody></table></div></section>
 
 <section class="tab" id="t-plugins"><div class="row" style="margin-bottom:8px"><button id="plreload">Reload all</button><button class="d" id="plunload">Unload all</button><button id="pllist">Rescan (plugin list)</button></div>
@@ -121,7 +122,7 @@ R"P(const $=id=>document.getElementById(id);
 let tok='';try{tok=localStorage.getItem('ot_admin_token')||''}catch(e){}
 $('tok').value=tok;
 $('tok').onchange=()=>{tok=$('tok').value.trim();try{localStorage.setItem('ot_admin_token',tok)}catch(e){}tick(true)};
-const S={status:null,players:[],cities:[],props:[],bans:[],mutes:[],reports:[],modlog:[],roles:{roles:[],members:[]},jobs:[],plugins:[],sessions:[],
+const S={status:null,players:[],cities:[],zones:[],props:[],bans:[],mutes:[],reports:[],modlog:[],roles:{roles:[],members:[]},jobs:[],plugins:[],sessions:[],
  logSeq:0,chatSeq:0,prevNet:null,prevStates:{},rates:{},sel:null,tab:'overview',authed:false};
 async function api(path,params){
  const o={headers:{Authorization:'Bearer '+tok}};
@@ -261,6 +262,8 @@ function drawMap(){if(!S.tab||S.tab!=='overview')return;const dpr=devicePixelRat
   g.fillStyle=C.mut;g.beginPath();g.arc(sx,sy,c.companies>12?3:2,0,7);g.fill();
   if($('m-labels').checked&&(M.s>0.02||c.companies>=(M.s>0.008?6:14))){g.fillText(c.name,sx+5,sy)}}
  if($('m-props').checked){g.fillStyle=C.info;for(const p of S.props){const[sx,sy]=toScr(p.x,p.z);g.fillRect(sx-1.5,sy-1.5,3,3)}}
+ for(const z of S.zones){const[sx,sy]=toScr(z.x,z.z),r=Math.max(z.r*M.s,2);g.strokeStyle=z.ghost?C.info:C.acc;g.lineWidth=1.5;g.beginPath();g.arc(sx,sy,r,0,7);g.stroke();
+  if(r>12){g.fillStyle=C.mut;g.fillText(z.name,sx+r+4,sy)}}
  for(const p of S.players){if(!p.state)continue;const[sx,sy]=toScr(p.x,p.z),hd=heading(p.q),a=Math.atan2(hd.fz,hd.fx),sel=S.sel===p.id;
   if(p.trailer_pos){const[tx,ty]=toScr(p.trailer_pos[0],p.trailer_pos[2]);g.strokeStyle=C.mut;g.lineWidth=2;g.beginPath();g.moveTo(sx,sy);g.lineTo(tx,ty);g.stroke();
    g.fillStyle=C.mut;g.fillRect(tx-3,ty-3,6,6)}
@@ -343,6 +346,9 @@ const CMDS=[
 ['World','weather','Set rain or clear now (minutes optional: the native random length)',[['w','Weather','select:clear|rain'],['min','Minutes','num',1]]],
 ['World','weather chance','Chance of rain at each roll (0..1)',[['c','Chance','num']]],
 ['World','hz','STATE rate clients send at (1..60); empty shows it',[['n','Hz','num',1]]],
+['World','zone add','Make a zone around a player',[['name','Name','text'],['r','Radius in metres','num'],['who','Player','player']]],
+['World','zone enter','What players read when they drive in (empty: nothing)',[['name','Zone','text'],['text','Text','text',1]]],
+['World','zone leave','What players read when they drive out (empty: nothing)',[['name','Zone','text'],['text','Text','text',1]]],
 ['Jobs','job list','List server jobs in the log',[]],
 ['Jobs','job post','Post a job everyone sees (SCS tokens, e.g. company and city ids)',[['sc','From company','text'],['sy','From city','text'],['dc','To company','text'],['dy','To city','text'],['cargo','Cargo','text'],['h','Hours (72)','num',1],['u','Urgency 0-2 (2)','num',1]]],
 ['Jobs','job remove','Remove a job by id, or all',[['id','Job id or all','text']],1],
@@ -369,10 +375,10 @@ function datalists(){const mk=(id,opts)=>{let d=$(id);if(!d){d=el('datalist',{id
 // ---- JS: moderation, world, plugins, sessions, start ----
 R"P(async function pollTab(){const t=S.tab;try{
  if(t==='moderation'){[S.bans,S.mutes,S.roles,S.reports,S.modlog]=await Promise.all([api('/api/bans'),api('/api/mutes'),api('/api/roles'),api('/api/reports'),api('/api/modlog')]);renderReports();renderMod();renderModlog()}
- else if(t==='world'){[S.jobs,S.props]=await Promise.all([api('/api/jobs'),api('/api/props')]);renderWorld()}
+ else if(t==='world'){[S.jobs,S.props,S.zones]=await Promise.all([api('/api/jobs'),api('/api/props'),api('/api/zones')]);renderWorld()}
  else if(t==='plugins'){S.plugins=await api('/api/plugins');renderPlugins()}
  else if(t==='sessions'){S.sessions=await api('/api/sessions');renderSessions()}
- else if(t==='overview'&&$('m-props').checked)S.props=await api('/api/props');
+ else if(t==='overview'){S.zones=await api('/api/zones');if($('m-props').checked)S.props=await api('/api/props')}
  else if(t==='commands'&&!S.cmdLists){S.cmdLists=1;[S.plugins,S.roles]=await Promise.all([api('/api/plugins'),api('/api/roles')])}
  datalists()}catch(e){}}
 const wide=(...k)=>el('td',{style:'white-space:normal;min-width:260px;overflow-wrap:anywhere'},...k);
@@ -405,7 +411,11 @@ function renderMod(){const bl=$('bl');bl.replaceChildren();if(!S.bans.length)emp
  const rm=$('rm');rm.replaceChildren();if(!S.roles.members.length)empty(rm,5,'Nobody has a role');
  for(const m of S.roles.members)rm.append(el('tr',null,td(el('span',{class:'mono'},m.key)),td(m.role),td(m.note||'—'),
   td(m.online?badge('online #'+m.online,'ok'):el('span',{class:'mut'},'offline')),td(m.synced?el('span',{class:'mut'},'synced'):btn('Remove role',()=>{if(confirm('Remove '+(m.note||m.key)+'\'s role?'))run('role set '+m.key+' none')}))))}
-function renderWorld(){const s=S.status;if(!s)return;const wc=$('worldcards');
+function renderZones(){const zl=$('zl');zl.replaceChildren();if(!S.zones.length)empty(zl,9,'No zones');
+ for(const z of S.zones){const n=nearest(z.x,z.z);zl.append(el('tr',null,td(z.name),tdn(z.x.toFixed(0)+', '+z.z.toFixed(0)),tdn(z.r+' m'),td(n?n.city.name+' ('+n.km.toFixed(n.km<10?1:0)+' km)':'—'),
+  td(z.ghost?badge('ghost','info'):'no'),td(z.enter||'—'),td(z.leave||'—'),tdn(z.players),
+  td(btn(z.ghost?'Make solid':'Make ghost',()=>run('zone ghost '+z.name+(z.ghost?' off':' on'))),' ',btn('Remove',()=>{if(confirm('Remove the zone '+z.name+'?'))run('zone remove '+z.name)},'d'))))}}
+function renderWorld(){const s=S.status;if(!s)return;renderZones();const wc=$('worldcards');
  const timeIn=el('input',{type:'time',value:s.time_known?clock(s.day_secs):'12:00'}),minIn=el('input',{placeholder:'minutes (optional)',inputmode:'decimal'});
  const chIn=el('input',{value:s.rain_chance,inputmode:'decimal',style:'max-width:80px'}),hzIn=el('input',{value:s.state_hz,inputmode:'numeric',style:'max-width:80px'});
  const own=S.players.find(p=>p.id===s.traffic_owner);
