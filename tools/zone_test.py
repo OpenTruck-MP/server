@@ -19,7 +19,7 @@ import time
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 EXE = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(TOOLS), 'build', 'server', 'Release', 'opentruck_server.exe')
 PORT = 43120
-JOIN, WELCOME, LEAVE, STATE, CHAT_SEND = 0x01, 0x02, 0x04, 0x10, 0x60
+JOIN, WELCOME, LEAVE, STATE, CHAT_SEND, GHOST = 0x01, 0x02, 0x04, 0x10, 0x60, 0x70
 HDR = struct.Struct('<HBBIHH')
 fails = 0
 
@@ -34,7 +34,8 @@ class Player:
     def __init__(self, name):
         self.s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.s.settimeout(0.05)
-        self.name, self.id, self.seq, self.x, self.cid = name, 0, 0, 9000.0, 0
+        self.name, self.id, self.seq, self.x, self.z, self.cid = name, 0, 0, 9000.0, 0.0, 0
+        self.ghosts = None  # None = never heard, False = the games decide, else a set of ids
         for _ in range(20):
             self.send(JOIN, struct.pack('<IHB', random.getrandbits(32) | 1, 1, len(name)) + name.encode())
             try:
@@ -50,6 +51,17 @@ class Player:
     def send(self, typ, body=b''):
         self.seq += 1
         self.s.sendto(HDR.pack(0x544F, 1, typ, self.seq, self.id, 0) + body, ('127.0.0.1', PORT))
+
+    def listen(self):
+        self.s.setblocking(False)
+        while True:
+            try:
+                d = self.s.recv(2048)
+            except (BlockingIOError, ConnectionResetError):
+                return
+            if d[3] == GHOST:
+                body = d[HDR.size:]
+                self.ghosts = set(struct.unpack_from(f'<{body[1]}H', body, 2)) if body[0] else False
 
     def command(self, text):
         self.cid += 1
@@ -71,7 +83,8 @@ def run(secs):
     end = time.monotonic() + secs
     while time.monotonic() < end:
         for p in players:
-            p.send(STATE, struct.pack('<IB3d4f3ffffI', 0, 4, p.x, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+            p.listen()
+            p.send(STATE, struct.pack('<IB3d4f3ffffI', 0, 4, p.x, 0, p.z, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
         time.sleep(0.05)
     with open(log_path, encoding='utf-8', errors='replace') as f:
         lines = [x.split('[zones] ', 1)[1].strip() for x in f if '[zones] ' in x]
@@ -86,7 +99,7 @@ def expect(want, what, secs=0.5):
 
 try:
     time.sleep(0.7)
-    expect(['again false you already have a zone with this id', 'zero radius false', 'unknown field false', 'count 2'],
+    expect(['again false you already have a zone with this id', 'zero radius false', 'unknown field false', 'bad shapes []', 'count 2'],
            'bad zones are refused', 0.1)
     a, b = Player('ann'), Player('bo')
     players += [a, b]
@@ -118,11 +131,53 @@ try:
     expect(['enter town bo visits 4 in [bo]'], 'the next one in')
     b.command('/drop town')
     expect(['dropped true false nil'], 'a removed zone is gone, without an exit')
+
+    ann = Player('ann')
+    players.append(ann)
+    expect([], 'back outside', 1.5)
+    b.command('/yard')
+    expect(['yard true', 'corners 6 2100 nil true'], 'a zone with corners', 1.6)
+    ann.x, ann.z = 2075, 75
+    expect([], 'the part that is cut out is outside')
+    ann.x = 2045
+    expect(['enter yard ann visits - in [ann]'], 'round the corner is inside')
+    check(ann.ghosts == b.ghosts == {ann.id}, f'and makes them a ghost for everyone (got {b.ghosts})')
+    b.command('/solid')
+    expect(['solid true false'], 'the ghost effect taken off', 1.6)
+    check(ann.ghosts is False, f'they are solid again (got {ann.ghosts})')
+    b.command('/ghosts')
+    expect(['ghosts true'], 'and put back on', 1.6)
+    check(b.ghosts == {ann.id}, f'a ghost again without driving in (got {b.ghosts})')
+    ann.command('/who')
+    expect(['who ann true'], 'p.ghost knows', 1.6)
+    ann.x = 2051.5
+    expect([], 'just past the edge is still in')
+    ann.x = 2060
+    expect(['exit yard ann online true in []'], 'driving out')
+    check(b.ghosts is False, f'and solid (got {b.ghosts})')
+    ann.x, ann.z = 2075, 60
+    run(0.3)
+    ann.z = -10
+    expect(['enter yard ann visits - in []', 'exit yard ann online true in []'], 'through a part of it between two checks')
+    ann.x, ann.z = 2110, 60
+    run(0.3)
+    ann.x, ann.z = 2060, 110
+    expect([], 'past the cut out part is not through it')
+    ann.x, ann.z = 2075, 75
+    run(0.3)
+    b.command('/round')
+    expect(['round false true', 'round true', 'enter yard ann visits - in [ann]'], 'corners to a circle, a bad change changes nothing', 1.6)
+    check(b.ghosts == {ann.id}, f'it kept its ghost effect (got {b.ghosts})')
     with open(cmd + '.new', 'w') as f:
-        f.write('plugin reload zones\n')
+        f.write('plugin unload zones\n')
+    os.replace(cmd + '.new', cmd)
+    run(1.2)
+    check(b.ghosts is False, f'unloading the plugin ends it (got {b.ghosts})')
+    with open(cmd + '.new', 'w') as f:
+        f.write('plugin load zones\n')
     os.replace(cmd + '.new', cmd)
     got = run(1.2)
-    check('count 2' in got and not any('enter' in x or 'exit' in x for x in got), 'a reload starts over with its own zones')
+    check('count 2' in got and not any('enter' in x or 'exit' in x for x in got), 'loading it again starts over with its own zones')
     check(srv.poll() is None, 'server still running')
 finally:
     srv.kill()

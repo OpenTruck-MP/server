@@ -1,7 +1,7 @@
 // Ghost policy (docs/18 "World", docs/05 "Ghosting"): by default every client ghosts paused players itself (`rvghost auto`).
 // A plugin can take that over (ot.ghost.takeOver); then GHOST tells every client which players are ghosts. The client keeps
-// a ghost until the footprints are clear either way. Who is in one of the host's ghost zones (host_zones.cpp) is a ghost on top of
-// that. While someone is, and no plugin decides, the list has the paused players too, because clients stop ghosting them
+// a ghost until the footprints are clear either way. Who is in a ghost zone, the host's (host_zones.cpp) or a plugin's
+// (plugins/api_zones.cpp), is a ghost on top of that. While someone is, and no plugin decides, the list has the paused players too, because clients stop ghosting them
 // themselves as soon as they get a list. Single thread.
 #include <stdio.h>
 #include <algorithm>

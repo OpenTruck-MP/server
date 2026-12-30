@@ -118,7 +118,7 @@ void send_ghost_maybe(const sockaddr_in &to);  // on join + every 5 s, once a pl
 bool ghost_claim(const std::string &plugin);   // false: another plugin has it
 void ghost_release(const std::string &plugin);
 bool ghost_get(uint16_t id);                   // by that plugin, or in a ghost zone
-void ghost_zones(const std::vector<uint16_t> &ids);  // who is in one of the host's ghost zones, every tick
+void ghost_zones(const std::vector<uint16_t> &ids);  // who is in a ghost zone, the host's or a plugin's, every tick
 bool ghost_set(const player_slot &player, bool ghost, const char *why);  // false unless a plugin owns the policy
 void ghost_player_left(const player_slot &player);
 
@@ -452,6 +452,7 @@ void activity_counts(uint32_t *joins, uint32_t *peak);  // since start
 void plugins_start(const std::string &dir);  // "" = off (--plugins off)
 void plugins_stop();
 void plugins_tick();  // from the 100 ms server tick: timers, onTick
+void plugins_zone_ghosts(std::vector<uint16_t> *ids);  // adds who is in a plugin's ghost zone (api_zones.cpp)
 bool plugins_join_request(const std::string &name, const sockaddr_in &from, std::string *reason);  // false = refuse
 void plugins_shutdown();  // onShutdown, before the players are removed
 void plugins_player_joined(const player_slot &player);

@@ -1,17 +1,18 @@
 // Zones for plugins (docs/18 "Zones"): ot.zones.create/update/remove/get/list/players, onZoneEnter and onZoneExit. A zone is a
-// circle on the map (any height). It belongs to the plugin that made it: only that plugin gets its events, and it goes when the
+// circle or an area with corners on the map (any height). It belongs to the plugin that made it: only that plugin gets its events, and it goes when the
 // plugin unloads. Checked here from the STATEs players send, at the 10 Hz plugin tick. Players' games know nothing about them.
+// Players in a zone with effects.ghost are ghosts (ghost.cpp), like in the host's own ghost zones (host_zones.cpp).
 #include <math.h>
 #include <string.h>
 #include <iterator>
 
+#include "../zone_shape.h"
 #include "plugin_host.h"
 
 namespace plugin_host {
 namespace {
-constexpr size_t MAX_ZONES = 1000, MAX_ZONE_ID = 64;  // zones per plugin
+constexpr size_t MAX_ZONES = 1000, MAX_ZONE_ID = 64, MAX_CORNERS = 100;  // zones per plugin
 constexpr double MAX_RADIUS = 100000;
-constexpr double EXIT_MARGIN = 2;    // metres past the edge before someone is out, so parking on it doesn't flicker
 constexpr double MAX_STEP = 150;     // a longer jump between two ticks is a teleport, not a drive through what lies between
 
 struct visitor {
@@ -20,16 +21,14 @@ struct visitor {
 };
 struct zone {
     uint32_t serial;  // another zone with the same id is another zone
-    double x = 0, z = 0, r = 0;
+    zone_shape shape;
+    bool ghost = false;
     int data = LUA_REFNIL;
     std::map<uint32_t, visitor> inside;  // by session nonce
 };
 std::map<plugin *, std::map<std::string, zone>> g_zones;
 uint32_t g_next_serial = 1;
-struct spot {
-    double x, z;
-};
-std::map<uint32_t, spot> g_last;  // where each player was at the last tick, by nonce
+std::map<uint32_t, map_spot> g_last;  // where each player was at the last tick, by nonce
 
 void only_fields(lua_State *L, int t, const char *what, std::initializer_list<const char *> known) {
     lua_pushnil(L);
@@ -41,25 +40,54 @@ void only_fields(lua_State *L, int t, const char *what, std::initializer_list<co
         lua_pop(L, 1);
     }
 }
-double number_field(lua_State *L, int t, const char *field) {
+double number_field(lua_State *L, int t, const char *field, const char *what) {
     lua_getfield(L, t, field);
-    if (lua_type(L, -1) != LUA_TNUMBER || !isfinite(lua_tonumber(L, -1))) luaL_error(L, "zones: circle.%s must be a number", field);
+    if (lua_type(L, -1) != LUA_TNUMBER || !isfinite(lua_tonumber(L, -1))) luaL_error(L, "zones: %s.%s must be a number", what, field);
     double value = lua_tonumber(L, -1);
     lua_pop(L, 1);
     return value;
 }
-void read_shape(lua_State *L, int t, zone *out) {  // t.shape, which is there
+void read_shape(lua_State *L, int t, zone_shape *out) {  // t.shape, which is there
+    constexpr const char *WANT = "zones: shape must be { circle = { x, z, r } } or { polygon = { { x, z }, ... } }";
     int top = lua_gettop(L);
     lua_getfield(L, t, "shape");
-    if (!lua_istable(L, -1)) luaL_error(L, "zones: shape must be { circle = { x, z, r } }");
-    only_fields(L, top + 1, "zones: shape", {"circle"});
+    if (!lua_istable(L, -1)) luaL_error(L, "%s", WANT);
+    only_fields(L, top + 1, "zones: shape", {"circle", "polygon"});
     lua_getfield(L, top + 1, "circle");
-    if (!lua_istable(L, -1)) luaL_error(L, "zones: shape needs circle = { x, z, r }");
-    only_fields(L, top + 2, "zones: circle", {"x", "z", "r"});
-    out->x = number_field(L, top + 2, "x");
-    out->z = number_field(L, top + 2, "z");
-    out->r = number_field(L, top + 2, "r");
-    if (!(out->r > 0 && out->r <= MAX_RADIUS)) luaL_error(L, "zones: circle.r must be 0 < r <= %.0f metres", MAX_RADIUS);
+    lua_getfield(L, top + 1, "polygon");
+    if (lua_istable(L, top + 2) == lua_istable(L, top + 3)) luaL_error(L, "%s", WANT);
+    if (lua_istable(L, top + 2)) {
+        only_fields(L, top + 2, "zones: circle", {"x", "z", "r"});
+        double x = number_field(L, top + 2, "x", "circle"), z = number_field(L, top + 2, "z", "circle"), r = number_field(L, top + 2, "r", "circle");
+        if (!(r > 0 && r <= MAX_RADIUS)) luaL_error(L, "zones: circle.r must be 0 < r <= %.0f metres", MAX_RADIUS);
+        out->corners.clear();
+        out->x = x, out->z = z, out->r = r;
+    } else {
+        std::vector<map_spot> corners;
+        int n = lua_objlen(L, top + 3);
+        if (n < 3 || n > (int)MAX_CORNERS) luaL_error(L, "zones: polygon needs 3 to %d corners", (int)MAX_CORNERS);
+        for (int i = 0; i < n; i++) {
+            lua_rawgeti(L, top + 3, i + 1);
+            if (!lua_istable(L, -1)) luaL_error(L, "zones: corner %d of the polygon must be { x = ..., z = ... }", i + 1);
+            only_fields(L, top + 4, "zones: polygon corner", {"x", "z"});
+            corners.push_back({number_field(L, top + 4, "x", "corner"), number_field(L, top + 4, "z", "corner")});
+            lua_pop(L, 1);
+        }
+        zone_shape made;
+        if (!made.set_corners(std::move(corners))) luaL_error(L, "zones: the polygon has no area, its corners are in one line or not in order");
+        if (!(made.r <= MAX_RADIUS)) luaL_error(L, "zones: the polygon is too big, %.0f metres from its middle is the most", MAX_RADIUS);
+        *out = std::move(made);
+    }
+    lua_settop(L, top);
+}
+void read_effects(lua_State *L, int t, bool *ghost) {  // t.effects, which is there
+    int top = lua_gettop(L);
+    lua_getfield(L, t, "effects");
+    if (!lua_istable(L, -1)) luaL_error(L, "zones: effects must be { ghost = true }");
+    only_fields(L, top + 1, "zones: effects", {"ghost"});
+    lua_getfield(L, top + 1, "ghost");
+    if (!lua_isnil(L, -1) && !lua_isboolean(L, -1)) luaL_error(L, "zones: effects.ghost must be true or false");
+    *ghost = lua_toboolean(L, -1) != 0;
     lua_settop(L, top);
 }
 zone *find_zone(lua_State *L, const char *id) {
@@ -68,20 +96,36 @@ zone *find_zone(lua_State *L, const char *id) {
     auto it = mine->second.find(id);
     return it == mine->second.end() ? nullptr : &it->second;
 }
-void push_zone(lua_State *L, const std::string &id, const zone &z) {
+void push_spot(lua_State *L, const map_spot &at) {
     lua_createtable(L, 0, 3);
+    lua_pushnumber(L, at.x);
+    lua_setfield(L, -2, "x");
+    lua_pushnumber(L, at.z);
+    lua_setfield(L, -2, "z");
+}
+void push_zone(lua_State *L, const std::string &id, const zone &z) {
+    lua_createtable(L, 0, 4);
     lua_pushstring(L, id.c_str());
     lua_setfield(L, -2, "id");
     lua_createtable(L, 0, 1);
-    lua_createtable(L, 0, 3);
-    lua_pushnumber(L, z.x);
-    lua_setfield(L, -2, "x");
-    lua_pushnumber(L, z.z);
-    lua_setfield(L, -2, "z");
-    lua_pushnumber(L, z.r);
-    lua_setfield(L, -2, "r");
-    lua_setfield(L, -2, "circle");
+    if (z.shape.corners.empty()) {
+        push_spot(L, {z.shape.x, z.shape.z});
+        lua_pushnumber(L, z.shape.r);
+        lua_setfield(L, -2, "r");
+        lua_setfield(L, -2, "circle");
+    } else {
+        lua_createtable(L, (int)z.shape.corners.size(), 0);
+        for (size_t i = 0; i < z.shape.corners.size(); i++) {
+            push_spot(L, z.shape.corners[i]);
+            lua_rawseti(L, -2, (int)i + 1);
+        }
+        lua_setfield(L, -2, "polygon");
+    }
     lua_setfield(L, -2, "shape");
+    lua_createtable(L, 0, 1);
+    lua_pushboolean(L, z.ghost);
+    lua_setfield(L, -2, "ghost");
+    lua_setfield(L, -2, "effects");
     lua_getref(L, z.data);
     lua_setfield(L, -2, "data");
 }
@@ -93,14 +137,16 @@ int refuse(lua_State *L, const char *why) {
 
 int l_create(lua_State *L) {
     luaL_checktype(L, 1, LUA_TTABLE);
-    only_fields(L, 1, "zones.create", {"id", "shape", "data"});
+    only_fields(L, 1, "zones.create", {"id", "shape", "effects", "data"});
     lua_getfield(L, 1, "id");
     if (lua_type(L, -1) != LUA_TSTRING) luaL_error(L, "zones.create: id (a string) is required");
     std::string id = lua_tostring(L, -1);
     lua_pop(L, 1);
     if (id.empty() || id.size() > MAX_ZONE_ID) luaL_error(L, "zones.create: id must be 1 to %d characters", (int)MAX_ZONE_ID);
     zone made;
-    read_shape(L, 1, &made);
+    read_shape(L, 1, &made.shape);
+    lua_getfield(L, 1, "effects");
+    if (!lua_isnil(L, -1)) read_effects(L, 1, &made.ghost);
     if (find_zone(L, id.c_str())) return refuse(L, "you already have a zone with this id");
     auto &mine = g_zones[plugin_of(L)];
     if (mine.size() >= MAX_ZONES) return refuse(L, "too many zones");
@@ -114,11 +160,15 @@ int l_create(lua_State *L) {
 int l_update(lua_State *L) {
     const char *id = luaL_checkstring(L, 1);
     luaL_checktype(L, 2, LUA_TTABLE);
-    only_fields(L, 2, "zones.update", {"shape", "data"});
+    only_fields(L, 2, "zones.update", {"shape", "effects", "data"});
     zone *z = find_zone(L, id);
     if (!z) return refuse(L, "no such zone of this plugin");
+    bool ghost = z->ghost;
+    lua_getfield(L, 2, "effects");
+    if (!lua_isnil(L, -1)) read_effects(L, 2, &ghost);
     lua_getfield(L, 2, "shape");
-    if (!lua_isnil(L, -1)) read_shape(L, 2, z);
+    if (!lua_isnil(L, -1)) read_shape(L, 2, &z->shape);
+    z->ghost = ghost;  // after the shape: one that doesn't work changes nothing
     lua_getfield(L, 2, "data");
     if (!lua_isnil(L, -1)) {
         lua_unref(L, z->data);
@@ -172,7 +222,7 @@ const sub_fn ZONES[] = {
      "Makes a zone. onZoneEnter runs with the next server tick for players who are already in it. false and why if you "
      "have one with this id already, or 1000 zones. Zones aren't saved: make them again when your plugin loads."},
     {"update", l_update, "(id: string, changes: ZoneChanges) -> (boolean, string?)",
-     "Moves or resizes one of your zones, or gives it other data: only the fields you give. Players it moves onto or away "
+     "Moves or resizes one of your zones, or gives it other effects or data: only the fields you give. Players it moves onto or away "
      "from get their enter or exit."},
     {"remove", l_remove, "(id: string) -> boolean",
      "Removes one of your zones, without an onZoneExit for the players in it. false if you have none with this id."},
@@ -180,26 +230,23 @@ const sub_fn ZONES[] = {
     {"list", l_list, "() -> { Zone }", "All your zones."},
     {"players", l_players, "(id: string) -> { Player }", "Who is in one of your zones, as of the last server tick."},
 };
-
-double path_distance(const spot &a, const spot &b, double x, double z) {  // from (x, z) to the line a player drove
-    double ex = b.x - a.x, ez = b.z - a.z, len2 = ex * ex + ez * ez;
-    double t = len2 > 0 ? ((x - a.x) * ex + (z - a.z) * ez) / len2 : 0;
-    t = t < 0 ? 0 : t > 1 ? 1 : t;
-    return hypot(x - (a.x + ex * t), z - (a.z + ez * t));
-}
 }  // namespace
 
 void build_zones_api(lua_State *L, api_doc *doc) {
     add_table(L, doc, "zones", "Areas on the map that tell your plugin who drives in and out (docs/18 \"Zones\").", ZONES, std::size(ZONES));
 }
 void zones_api_types(api_doc *doc) {
-    doc->types.push_back({"ZoneShape", "{ circle: { x: number, z: number, r: number } }",
-                          "A circle around x/z with radius r (metres, up to 100000). It counts at any height."});
-    doc->types.push_back({"ZoneSpec", "{ id: string, shape: ZoneShape, data: any? }",
+    doc->types.push_back({"ZoneShape", "{ circle: { x: number, z: number, r: number }?, polygon: { { x: number, z: number } }? }",
+                          "One of the two: a circle around x/z with radius r (metres, up to 100000), or 3 to 100 corners in order. It "
+                          "counts at any height."});
+    doc->types.push_back({"ZoneEffects", "{ ghost: boolean? }",
+                          "What a zone does by itself. ghost: players in it are ghosts, others drive through them."});
+    doc->types.push_back({"ZoneSpec", "{ id: string, shape: ZoneShape, effects: ZoneEffects?, data: any? }",
                           "A zone to make: your own name for it (up to 64 characters), where it is, and anything you want back "
                           "in the events."});
-    doc->types.push_back({"ZoneChanges", "{ shape: ZoneShape?, data: any? }", "ot.zones.update: the fields to change."});
-    doc->types.push_back({"Zone", "{ id: string, shape: ZoneShape, data: any? }",
+    doc->types.push_back({"ZoneChanges", "{ shape: ZoneShape?, effects: ZoneEffects?, data: any? }",
+                          "ot.zones.update: the fields to change. effects replaces all of them."});
+    doc->types.push_back({"Zone", "{ id: string, shape: ZoneShape, effects: ZoneEffects, data: any? }",
                           "One of your zones. data is the value you gave it, not a copy."});
 }
 void zones_release(plugin &p) { g_zones.erase(&p); }  // the data refs went with its VM
@@ -212,15 +259,15 @@ void zones_tick() {
     struct driver {
         uint32_t nonce;
         visitor who;
-        spot now, before;
+        map_spot now, before;
     };
     std::vector<driver> drivers;
-    std::map<uint32_t, spot> last;
+    std::map<uint32_t, map_spot> last;
     for (auto &slot : g_players) {
         if (!slot.used || !slot.have_state) continue;
-        spot now = {slot.pos[0], slot.pos[2]};
+        map_spot now = {slot.pos[0], slot.pos[2]};
         auto it = g_last.find(slot.nonce);
-        spot before = it != g_last.end() && hypot(now.x - it->second.x, now.z - it->second.z) <= MAX_STEP ? it->second : now;
+        map_spot before = it != g_last.end() && hypot(now.x - it->second.x, now.z - it->second.z) <= MAX_STEP ? it->second : now;
         drivers.push_back({slot.nonce, {slot.id, slot.name}, now, before});
         last[slot.nonce] = now;
     }
@@ -250,15 +297,14 @@ void zones_tick() {
                 it = z.inside.erase(it);
             }
             for (auto &d : drivers) {
-                double distance = hypot(d.now.x - z.x, d.now.z - z.z);
                 if (z.inside.count(d.nonce)) {
-                    if (distance <= z.r + EXIT_MARGIN) continue;
+                    if (z.shape.holds(d.now, ZONE_EXIT_MARGIN)) continue;
                     z.inside.erase(d.nonce);
                     add(EV_ZONE_EXIT, d.nonce, d.who);
-                } else if (distance <= z.r) {
+                } else if (z.shape.holds(d.now)) {
                     z.inside[d.nonce] = d.who;
                     add(EV_ZONE_ENTER, d.nonce, d.who);
-                } else if (path_distance(d.before, d.now, z.x, z.z) <= z.r) {  // in and out again between two ticks
+                } else if (z.shape.crossed(d.before, d.now)) {  // in and out again between two ticks
                     add(EV_ZONE_ENTER, d.nonce, d.who);
                     add(EV_ZONE_EXIT, d.nonce, d.who);
                 }
@@ -285,3 +331,14 @@ void zones_tick() {
     }
 }
 }  // namespace plugin_host
+
+void plugins_zone_ghosts(std::vector<uint16_t> *ids) {
+    for (auto &[p, zones] : plugin_host::g_zones)
+        for (auto &[id, z] : zones) {
+            if (!z.ghost) continue;
+            for (auto &[nonce, who] : z.inside) {
+                player_slot *slot = find_player(who.id);
+                if (slot && slot->nonce == nonce && std::find(ids->begin(), ids->end(), who.id) == ids->end()) ids->push_back(who.id);
+            }
+        }
+}

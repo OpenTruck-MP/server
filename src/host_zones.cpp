@@ -7,11 +7,11 @@
 #include <math.h>
 
 #include "list_file.h"
+#include "zone_shape.h"
 
 static const char *const STAFF = "server.zones";
 constexpr size_t MAX_ZONES = 200, MAX_NAME = 24;
 constexpr double MIN_RADIUS = 10, MAX_RADIUS = 100000, MAX_COORD = 1e7;
-constexpr double EXIT_MARGIN = 2;           // metres past the edge before someone is out, so parking on it doesn't flicker
 constexpr uint64_t SAY_AGAIN_MS = 30000;    // the same text to the same player: driving in circles on the edge isn't spam
 
 struct visit {
@@ -256,7 +256,7 @@ void host_zones_tick() {
             auto was = z.visits.find(player.nonce);
             visit v = was == z.visits.end() ? visit() : was->second;
             double distance = hypot(player.pos[0] - z.info.x, player.pos[2] - z.info.z);
-            bool in = distance <= z.info.r + (v.in ? EXIT_MARGIN : 0);
+            bool in = distance <= z.info.r + (v.in ? ZONE_EXIT_MARGIN : 0);
             if (in != v.in) {
                 uint64_t &said = in ? v.entered_said : v.left_said;
                 const std::string &text = in ? z.info.enter : z.info.leave;
@@ -271,5 +271,6 @@ void host_zones_tick() {
         }
         z.visits.swap(visits);
     }
+    plugins_zone_ghosts(&ghosts);
     ghost_zones(ghosts);
 }
