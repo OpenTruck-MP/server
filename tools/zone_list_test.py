@@ -19,7 +19,7 @@ TOOLS = os.path.dirname(os.path.abspath(__file__))
 EXE = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(TOOLS), 'build', 'server', 'Release', 'opentruck_server.exe')
 JOIN, WELCOME, KEEPALIVE, ZONES = 1, 2, 5, 0x78
 HDR, MAX_BODY = struct.Struct('<HBBIHH'), 1168
-fails, servers, players = 0, [], []
+fails, servers, players, limits = 0, [], [], {}  # limits: the last one seen, by zone name
 tmp = tempfile.mkdtemp(prefix='ot_zonelist_')
 
 
@@ -50,10 +50,11 @@ def parse(body):
         size = body[at]
         one = body[at + 1:at + 1 + size]
         assert len(one) == size
-        flags, name_len, corners, x, z, r = struct.unpack_from('<BBBfff', one)
-        assert size == 15 + name_len + 8 * corners
-        points = struct.unpack_from(f'<{2 * corners}f', one, 15 + name_len)
-        zones[one[15:15 + name_len].decode()] = (flags, x, z, r, list(zip(points[::2], points[1::2])))
+        flags, name_len, corners, limit, x, z, r = struct.unpack_from('<BBBBfff', one)
+        assert size == 16 + name_len + 8 * corners
+        points = struct.unpack_from(f'<{2 * corners}f', one, 16 + name_len)
+        limits[one[16:16 + name_len].decode()] = limit
+        zones[one[16:16 + name_len].decode()] = (flags, x, z, r, list(zip(points[::2], points[1::2])))
         at += 1 + size
     assert at == len(body)
     return version, page, pages, zones
@@ -112,7 +113,7 @@ def console(port, line):
 
 many = {f'zone{i:03}_{"x" * 16}'[:24]: i for i in range(200)}
 ring = [(round(500 * math.cos(k * math.pi / 12), 1), round(500 * math.sin(k * math.pi / 12), 1)) for k in range(24)]
-start(43262, 'depot -83250.5 13750 100 ghost | hello\nyard corners 0 0 100 0 100 200 map\n')
+start(43262, 'depot -83250.5 13750 100 ghost speed 50 | hello\nyard corners 0 0 100 0 100 200 map\n')
 start(43263, '')
 start(43264, ''.join(f'{name} corners {" ".join(f"{x + 2000 * i} {z}" for x, z in ring)}\n' if i % 2 else f'{name} {i * 10} -{i} {10 + i}\n' for name, i in many.items()))
 try:
@@ -132,9 +133,12 @@ try:
     run(1.2)
     check(late.zones() == full.zones(), 'someone who joins later gets them all too')
 
+    check(limits['depot'] == 50 and limits['yard'] == 0, 'speed limits', limits.get('depot'))
     n, version = len(two.got), two.got[-1][0]
     console(43262, 'zone ghost yard on')
     check(two.zones()['yard'][0] == 1 and two.got[-1][0] != version and len(two.got) > n, 'a change is sent right away, as a new version')
+    console(43262, 'zone speed yard 30mph')
+    check(limits['yard'] == 48, 'a new speed limit too', limits['yard'])
     console(43262, 'zone remove yard')
     console(43262, 'zone remove depot')
     check(two.zones() == {} and two.got[-1][3] == {}, 'the last zone gone: an empty list', two.got[-1:])

@@ -27,7 +27,7 @@ void zone_list_changed() {
     std::vector<uint8_t> counts(1);
     for (auto &z : zones) {
         std::string one;
-        put(one, otp::zone_entry{(uint8_t)(z.ghost ? otp::ZF_GHOST : 0), (uint8_t)z.name.size(), (uint8_t)z.corners.size(), (float)z.x, (float)z.z, (float)z.r});
+        put(one, otp::zone_entry{(uint8_t)(z.ghost ? otp::ZF_GHOST : 0), (uint8_t)z.name.size(), (uint8_t)z.corners.size(), (uint8_t)z.limit_kmh, (float)z.x, (float)z.z, (float)z.r});
         one += z.name;
         for (const map_spot &c : z.corners) put(one, (float)c.x), put(one, (float)c.z);
         one.insert(one.begin(), (char)(uint8_t)one.size());

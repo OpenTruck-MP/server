@@ -200,6 +200,12 @@ try:
     out = console('zone corner row 100 9050')
     check('added row: 4 corners' in out, 'the fourth makes it one', out)
     console('zone corner gone 1 1')
+    for line, want in (('zone speed port 40', 'changed port: 50 m around 1000, 0, 40 km/h (25 mph)'), ('zone speed port 30 mph', '48 km/h (30 mph)'), ('zone speed port 10', 'has to be 20 to 200'),
+                       ('zone speed port', 'has to be'), ('zone speed port player', 'has to be'), ('zone speed nope 50', 'no zone nope')):
+        out = console(line)
+        check(want in out, f'speed: {line}', out)
+    check('port 1000.0 0.0 50 speed 48 | ' in read(zones), 'the limit is in the file', read(zones))
+    check('port 1000.0 0.0 50 | ' in (console('zone speed port off'), read(zones))[1], 'and out of it again', read(zones))
     check('removed gone' in console('zone remove gone') and 'removed lot' in console('zone remove lot'), 'both kinds can be removed')
     ann.x, ann.z = 3000, 0
     run(0.3)

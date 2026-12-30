@@ -55,14 +55,19 @@ static bool parse(const rule &r, const std::string &text, int *out) {
     *out = (int)lround(value);
     return rule_value_ok(r.id, *out) && (*out || r.id == otp::RULE_TRAFFIC_DENSITY);  // no limiter is "off", not 0
 }
+bool speed_limit_parse(const std::string &text, int *kmh) {
+    return text != "player" && parse({otp::RULE_SPEED_LIMIT}, text, kmh);
+}
+std::string speed_limit_text(int kmh) {
+    char text[48];
+    snprintf(text, sizeof text, "%d km/h (%.0f mph)", kmh, kmh / 1.609344);
+    return text;
+}
 static std::string describe(const rule &r, int value) {
     if (value == RULE_PLAYER) return "player";
     if (r.id == otp::RULE_TRAFFIC_DENSITY) return std::to_string(value);
     if (!value) return "off";
-    if (r.id != otp::RULE_SPEED_LIMIT) return "on";
-    char text[48];
-    snprintf(text, sizeof text, "%d km/h (%.0f mph)", value, value / 1.609344);
-    return text;
+    return r.id == otp::RULE_SPEED_LIMIT ? speed_limit_text(value) : "on";
 }
 static void changed(int before, const rule &r) {
     if (r.value() == before) return;

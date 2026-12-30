@@ -1,7 +1,7 @@
 // Zones the host makes without a plugin (docs/04 "Host zones"): <layouts>\_zones.txt, one per line:
-//   <name> <x> <z> <radius> [ghost] [map] [| text when someone drives in [| text when they drive out]]
-//   <name> corners <x> <z> <x> <z> <x> <z> ... [ghost] [map] [| ...]
-// In a `ghost` zone players drive through each other (ghost.cpp), a `map` zone is on the public map (mapfeed.cpp), the texts go to
+//   <name> <x> <z> <radius> [ghost] [map] [speed <km/h>] [| text when someone drives in [| text when they drive out]]
+//   <name> corners <x> <z> <x> <z> <x> <z> ... [ghost] [map] [speed <km/h>] [| ...]
+// In a `ghost` zone players drive through each other (ghost.cpp), a `map` zone is on the public map (mapfeed.cpp), `speed` is a limit the players' mod keeps (ZONES), the texts go to
 // that player's chat. Changed by hand (it's read
 // again), with the `zone` command, or in the game with /zone by roles that may server.zones. Plugins have their own zones
 // (plugins/api_zones.cpp). Single thread.
@@ -72,7 +72,11 @@ static const char *parse(const std::string &line, host_zone_info *z) {
     z->name = lower(words[0]);
     for (size_t i = rest; i < words.size(); i++) {
         std::string word = lower(words[i]);
-        if (word != "ghost" && word != "map") return "only `ghost` and `map` can follow the position, texts go after a |";
+        if (word == "speed") {
+            if (++i == words.size() || !speed_limit_parse(lower(words[i]), &z->limit_kmh)) return "speed needs 20 to 200 km/h, or like 30mph";
+            continue;
+        }
+        if (word != "ghost" && word != "map") return "only `ghost`, `map` and `speed <km/h>` can follow the position, texts go after a |";
         (word == "ghost" ? z->ghost : z->map) = true;
     }
     if (bar != std::string::npos) z->enter = chat_clean(line.substr(bar + 1, bar2 == std::string::npos ? bar2 : bar2 - bar - 1));
@@ -92,7 +96,7 @@ static std::string to_line(const host_zone_info &z) {
             head += part;
         }
     }
-    return head + (z.ghost ? " ghost" : "") + (z.map ? " map" : "") + (z.enter.empty() && z.leave.empty() ? "" : " | " + z.enter) + (z.leave.empty() ? "" : " | " + z.leave);
+    return head + (z.ghost ? " ghost" : "") + (z.map ? " map" : "") + (z.limit_kmh ? " speed " + std::to_string(z.limit_kmh) : "") + (z.enter.empty() && z.leave.empty() ? "" : " | " + z.enter) + (z.leave.empty() ? "" : " | " + z.leave);
 }
 static zone *find(const std::string &name) {
     for (auto &z : g_zones)
@@ -128,7 +132,7 @@ void host_zones_load() {
 // Replaces one line of the file (0 = a new one at the end), "" takes it out. The rest stays as the host wrote it.
 static bool save_line(int line_no, const std::string &line, std::string *err) {
     std::string text = g_file.text, nl = text.find("\r\n") != std::string::npos ? "\r\n" : "\n";
-    if (text.empty()) text = "# <name> <x> <z> <radius>, or <name> corners <x> <z> <x> <z> <x> <z> ... Then [ghost] [map] [| text when someone drives in [| text when they drive out]]\n";
+    if (text.empty()) text = "# <name> <x> <z> <radius>, or <name> corners <x> <z> <x> <z> <x> <z> ... Then [ghost] [map] [speed <km/h>] [| text when someone drives in [| text when they drive out]]\n";
     size_t at = 0, end = text.size();
     if (line_no) {
         for (int i = 1; i < line_no; i++) at = text.find('\n', at) + 1;
@@ -162,7 +166,7 @@ static std::string describe(const host_zone_info &z) {
     if (z.corners.empty()) snprintf(size, sizeof size, "%.0f m", z.r);
     else snprintf(size, sizeof size, "%zu corners", z.corners.size());
     snprintf(text, sizeof text, "%s: %s around %.0f, %.0f%s%s", z.name.c_str(), size, z.x, z.z, z.ghost ? ", ghost" : "", z.map ? ", on the public map" : "");
-    return text;
+    return z.limit_kmh ? text + (", " + speed_limit_text(z.limit_kmh)) : text;
 }
 // `zone corner`: puts a corner at the end, or takes the last one off. The zone is saved from the third one on.
 static std::string corner(const std::string &name, const map_spot *at) {  // null = undo
@@ -201,10 +205,10 @@ static std::string corner(const std::string &name, const map_spot *at) {  // nul
 }
 // What follows `zone`. `me` = who wrote it in the game, null on the console. Returns the answer.
 static std::string edit(const std::string &args, const player_slot *me) {
-    std::string usage = me ? "Usage: /zone add <name> <radius> (where you are), /zone corner <name> (one where you are), /zone corner <name> undo, /zone remove <name>, /zone ghost|map <name> on|off, /zone enter|leave <name> <text>"
+    std::string usage = me ? "Usage: /zone add <name> <radius> (where you are), /zone corner <name> (one where you are), /zone corner <name> undo, /zone remove <name>, /zone ghost|map <name> on|off, /zone speed <name> <km/h>|off, /zone enter|leave <name> <text>"
                            : "usage: zones | zone add <name> <radius> <player id> | zone add <name> <radius> <x> <z> | zone corner <name> <player id> | "
                              "zone corner <name> <x> <z> | zone corner <name> undo | zone remove <name> | "
-                             "zone ghost|map <name> on|off | zone enter|leave <name> [text]";
+                             "zone ghost|map <name> on|off | zone speed <name> <km/h>|off | zone enter|leave <name> [text]";
     std::vector<std::string> words = split(args);
     if (words.size() < 2) return usage;
     std::string verb = lower(words[0]), name = lower(words[1]), err;
@@ -256,7 +260,7 @@ static std::string edit(const std::string &args, const player_slot *me) {
         if (g_zones.size() >= MAX_ZONES) return "200 zones is the most";
         return save_line(0, to_line(made), &err) ? "added " + describe(made) : err;
     }
-    if (verb != "remove" && verb != "ghost" && verb != "map" && verb != "enter" && verb != "leave") return usage;
+    if (verb != "remove" && verb != "ghost" && verb != "map" && verb != "speed" && verb != "enter" && verb != "leave") return usage;
     if (!z) return verb == "remove" && g_started.erase(name) ? "removed " + name : "no zone " + name;
     if (verb == "remove") {
         if (words.size() != 2) return usage;
@@ -267,6 +271,9 @@ static std::string edit(const std::string &args, const player_slot *me) {
         std::string on = words.size() == 3 ? lower(words[2]) : "";
         if (on != "on" && on != "off") return usage;
         (verb == "ghost" ? changed.ghost : changed.map) = on == "on";
+    } else if (verb == "speed") {
+        std::string value = words.size() == 4 ? words[2] + " " + words[3] : words.size() == 3 ? words[2] : "";
+        if (!speed_limit_parse(lower(value), &changed.limit_kmh)) return "the speed has to be 20 to 200 km/h, or like 30mph, or off";
     } else {
         size_t at = args.find(words[1], args.find(words[0]) + words[0].size()) + words[1].size();
         std::string text = chat_clean(args.substr(at));
@@ -274,7 +281,7 @@ static std::string edit(const std::string &args, const player_slot *me) {
         (verb == "enter" ? changed.enter : changed.leave) = text;
     }
     if (!save_line(z->line_no, to_line(changed), &err)) return err;
-    if (verb == "ghost" || verb == "map") return "changed " + describe(changed);
+    if (verb == "ghost" || verb == "map" || verb == "speed") return "changed " + describe(changed);
     const std::string &text = verb == "enter" ? changed.enter : changed.leave;
     return name + (verb == "enter" ? ", driving in: " : ", driving out: ") + (text.empty() ? "nothing" : text);
 }
