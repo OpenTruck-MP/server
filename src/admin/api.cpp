@@ -159,7 +159,7 @@ static std::string zones_json() {
     std::string json = "[";
     for (auto &z : host_zones())
         json += (json.size() > 1 ? "," : "") + std::string("{\"name\":") + json_str(z.name) + ",\"x\":" + json_num(z.x) + ",\"z\":" + json_num(z.z) +
-                ",\"r\":" + json_num(z.r) + ",\"ghost\":" + json_bool(z.ghost) + ",\"enter\":" + json_str(z.enter) + ",\"leave\":" + json_str(z.leave) +
+                ",\"r\":" + json_num(z.r) + ",\"ghost\":" + json_bool(z.ghost) + ",\"map\":" + json_bool(z.map) + ",\"enter\":" + json_str(z.enter) + ",\"leave\":" + json_str(z.leave) +
                 ",\"players\":" + json_int(z.players) + "}";
     return json + "]";
 }

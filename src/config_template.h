@@ -23,6 +23,8 @@ name = @NAME@
 # max-per-ip = 4
 # opentruck.xyz/map shows your server, also with an allowlist. "minimal" shows only how many are on, false nothing
 # public-map = false
+# Show new zones on that map. You can change it for each zone with: zone map <name> on|off
+# zones-on-map = true
 # prop-roles = ["owner", "admin"]
 
 # Time and weather

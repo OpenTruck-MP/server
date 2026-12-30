@@ -127,9 +127,11 @@ struct host_zone_info {
     std::string name;
     double x = 0, z = 0, r = 0;
     bool ghost = false;
+    bool map = false;          // on the public map, opentruck.xyz/map
     std::string enter, leave;  // texts for who drives in and out
     int players = 0;           // in it now
 };
+extern bool g_zones_on_map;    // --zones-on-map: new zones are on the public map
 void host_zones_load();
 void host_zones_tick();
 std::vector<host_zone_info> host_zones();

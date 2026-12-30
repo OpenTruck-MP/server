@@ -148,13 +148,16 @@ try:
     check(not bo.new(), 'who is in it already is not greeted')
     console('zone ghost yard on')
     check(ann.ghosts == {'bo'}, 'zone ghost on counts right away', ann.ghosts)
+    check('map' not in read(zones), 'a new zone is not on the public map')
+    console('zone map yard on')
+    check('yard 500.0 0.0 80 ghost map | Hello  there\r\n' in read(zones), 'until zone map puts it there', read(zones))
     for line, want in (('zone add yard 50 0 0', 'is a zone yard already'), ('zone add x 5 0 0', 'the radius has to be'), ('zone add a.b 50 0 0', 'the name can have'), ('zone add x 50 99', 'no player with this id'),
                        ('zone add x nan 0 0', 'usage'), ('zone remove nope', 'no zone nope'), ('zone', 'usage')):
         out = console(line)
         check(want in out, f'refused: {line}', out)
     ask = urllib.request.Request(f'http://127.0.0.1:{HTTP}/api/zones', headers={'Authorization': 'Bearer test'})
     api = {z['name']: z for z in json.load(urllib.request.urlopen(ask, timeout=3))}
-    check(list(api) == ['depot', 'port', 'yard'] and api['yard']['ghost'] and api['yard']['players'] == 1 and api['yard']['enter'] == 'Hello  there', 'the admin page has them', api)
+    check(list(api) == ['depot', 'port', 'yard'] and api['yard']['ghost'] and api['yard']['map'] and not api['depot']['map'] and api['yard']['players'] == 1 and api['yard']['enter'] == 'Hello  there', 'the admin page has them', api)
 
     ann.new()
     ann.chat('/zone add mine 30')

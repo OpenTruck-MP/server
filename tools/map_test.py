@@ -74,7 +74,11 @@ def bodies(path='/map'):
 try:
     bad = subprocess.run([EXE, '--config', 'off', '--port', '43189', '--public-map', 'maybe'], capture_output=True, text=True, timeout=5)
     check(bad.returncode == 2 and 'bad --public-map' in bad.stdout, 'a wrong value is refused')
-    start(43180, '--name', 'Night "haul"', '--max', '16', '--public-map', URL + '/map')
+    for port in (43180, 43184):
+        os.makedirs(os.path.join(tmp, str(port)))
+        with open(os.path.join(tmp, str(port), '_zones.txt'), 'w') as f:
+            f.write('yard 100.4 -200.6 80 ghost map | Slow down\nsecret 5000 6000 70 ghost\n')
+    start(43180, '--name', 'Night "haul"', '--max', '16', '--public-map', URL + '/map', '--zones-on-map', 'on')
     start(43181)  # only this PC can join: off
     start(43182, '--public-map', 'off')
     start(43183, '--public-map', URL + '/down')
@@ -84,19 +88,25 @@ try:
     join(43184, 'Counted', '--map', 'on', 'idle')
     join(43180, 'Hidden', '--map', 'off', 'idle')
     join(43180, 'Old client', 'idle')
-    time.sleep(14)
+    time.sleep(1)
+    with open(os.path.join(tmp, '43180', 'cmd.txt'), 'w') as f:
+        f.write('zone add fresh 50 1 2\nzone add shy 50 3 4\nzone map shy off\n')
+    time.sleep(13)
     full = [b for b in bodies() if b['online'] == 3]
     check(bool(full), f'{len(full)} updates with all three players')
     last = full[-1] if full else {'players': []}
     check([p['name'] for p in last['players']] == ['Shown'], 'only the player who said yes is in it')
     check(last.get('name') == 'Night "haul"' and last.get('max') == 16 and last.get('game') == 'ats' and last.get('locked') is False, 'the server itself')
+    check(last.get('zones') == [{'name': 'yard', 'x': 100, 'z': -201, 'r': 80, 'ghost': True}, {'name': 'fresh', 'x': 1, 'z': 2, 'r': 50, 'ghost': False}],
+          f"zones with map on, new ones start with it under --zones-on-map on: {last.get('zones')}")
     p = last['players'][0] if last['players'] else {}
     check(p.get('x', 0) > 1000 and abs(p.get('z', 0) + 2000) <= 1 and abs(p.get('heading', 0) - 90) <= 1 and abs(p.get('speed', 0) - 15) < 0.5, f'position, heading east, speed: {p}')
     check(set(p) == {'id', 'name', 'x', 'z', 'heading', 'speed', 'trailer'}, 'nothing else about the player')
     text = ''.join(raw for _, _, _, raw in got)
-    check('127.0.0.1' not in text and 'Hidden' not in text and 'Old client' not in text, 'no addresses and no hidden names anywhere')
+    check('127.0.0.1' not in text and 'Hidden' not in text and 'Old client' not in text and 'secret' not in text and 'Slow down' not in text,
+          'no addresses, no hidden names, no hidden zones anywhere')
     small = [b for b in bodies() if b['name'] == 'Counts only' and b['online'] == 1]
-    check(bool(small) and all(b['players'] == [] for b in small) and 'Counted' not in text, 'minimal: how many are on, no names or positions')
+    check(bool(small) and all(b['players'] == [] and b['zones'] == [] for b in small) and 'Counted' not in text, 'minimal: how many are on, no names, positions or zones')
     times = [t for t, path, _, raw in got if path == '/map' and json.loads(raw)['online'] == 3]
     gaps = [b - a for a, b in zip(times, times[1:])]
     check(bool(gaps) and all(4 < g < 7 for g in gaps), f'every five seconds: {[round(g, 1) for g in gaps]}')
