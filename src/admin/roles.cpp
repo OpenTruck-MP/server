@@ -94,7 +94,7 @@ static const role_def *known_role(const std::string &name) {
     return role ? role : find_in(g_synced_roles, name);
 }
 static const role_member *member_of(const player_slot &player) {
-    if (player.key_id.empty()) return nullptr;
+    if (player.key_id.empty() || device_holds_role(player)) return nullptr;
     auto member = g_members.find(player.key_id);
     if (member != g_members.end()) return &member->second;
     for (auto &key : {player.key_id, player.login_key}) {  // whoever writes that file may only know the new key after a recovery
@@ -206,6 +206,7 @@ static void broadcast_role(const player_slot &about) {
     for (auto &other : g_players)
         if (other.used) send_role(other.addr, about);
 }
+void role_changed(const player_slot &player) { broadcast_role(player); }
 bool key_has_role(const std::string &key) {
     player_slot anyone = {};
     anyone.key_id = key;

@@ -66,6 +66,10 @@ struct player_slot {
     std::string login_key;  // the key they logged in with. Another one than key_id after a recovery (recovery.cpp)
     uint8_t login_public[otp::AUTH_KEY_SIZE] = {};  // the same as the whole public key, only after the secure login
     uint64_t last_recovery_ms = 0;
+    uint8_t both[64] = {};   // the transcript of their secure login, for DEVICE
+    std::string device_key;  // their PC, "" = didn't say (devices.cpp)
+    uint8_t device_state = 0;
+    uint64_t last_device_ms = 0;
     bool sends_ping = false;
     uint16_t ping = otp::NO_PING;  // ms, as their client measured it
     struct prop_request {
@@ -439,6 +443,7 @@ void roles_load();
 void roles_tick();  // reads <layouts>\_roles_synced.txt again when it changed
 void send_roles(const sockaddr_in &to);
 bool key_has_role(const std::string &key);
+void role_changed(const player_slot &player);  // tells everybody
 const char *role_of(const player_slot &player);  // "" = plain member
 void send_challenge(player_slot &player);
 bool key_proven(player_slot &player, const uint8_t *body, int body_len);  // a valid AUTH_PROOF: sets player.key_id
@@ -607,6 +612,13 @@ std::string recovery_account(const std::string &login_key);  // the account of t
 bool recovery_login(player_slot &player, std::string *why);  // login_key -> key_id. false = that key was replaced
 void on_recovery_set(player_slot &player, const uint8_t *body, int body_len);  // may remove the player
 bool recovery_cmd(const char *line);       // recovery ...; false = not ours
+// ---- devices.cpp: PCs on which a role counts (shared/device.h) ----
+extern bool g_staff_devices;               // --staff-devices on
+void devices_load();                       // <layouts>/_devices.txt
+bool device_holds_role(const player_slot &player);  // true = act as if they had no role
+void device_tick(player_slot &player);     // tells them and the host when something changed
+void on_device(player_slot &player, const uint8_t *body, int body_len);
+bool device_cmd(const char *line);         // device ...; false = not ours
 // The secure login checks out: lets them in (their session goes on when it's known), or gives the REFUSE body.
 std::vector<uint8_t> secure_proven(const sockaddr_in &from, const secure_player &player, const std::string &key);
 void welcome_again(const player_slot &player);

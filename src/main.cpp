@@ -147,6 +147,7 @@ static void server_cmd(const char *line, const char *by) {
     if (allowlist_cmd(line)) return;  // allow [<id or key> [name]] | disallow <id or key>
     if (secure_cmd(line)) return;  // secure | secure forget <key>
     if (recovery_cmd(line)) return;  // recovery ...
+    if (device_cmd(line)) return;    // device ...
     if (webapi_cmd(line)) return;  // api | api add <name> <rights> | api remove <name>
     if (rules_cmd(line)) return;  // rules | rule <name> <value>
     if (shared_bans_cmd(line)) return;  // banlist ...
@@ -369,6 +370,7 @@ void on_packet(const sockaddr_in &from, uint8_t *packet, int len) {
     case otp::KEEPALIVE: break;
     case otp::PING: on_ping(*sender, body, body_len); break;
     case otp::RECOVERY_SET: on_recovery_set(*sender, body, body_len); break;
+    case otp::DEVICE: on_device(*sender, body, body_len); break;
     case otp::AUTH_PROOF: on_auth_proof(*sender, body, body_len); break;
     case otp::CHAT_SEND: on_chat_send(*sender, body, body_len); break;
     case otp::STATE: {
@@ -492,6 +494,7 @@ int main(int argc, char **argv) {
     roles_load();
     allowlist_load();
     if (!secure_start() || !recovery_load()) return 1;
+    devices_load();
     prop_models_load();
     if (password_on()) log_line("password: on, only opentruck clients that know passwords can join");
     mutes_load();
@@ -620,6 +623,7 @@ int main(int argc, char **argv) {
                 if (player.used) {
                     send_jobs(player);
                     send_roles(player.addr);
+                    device_tick(player);
                 }
         }
         if (now >= next_stats_ms) {

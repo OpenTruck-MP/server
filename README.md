@@ -62,6 +62,7 @@ It's plain HTTP, so keep it inside your network.
 - `--allowlist on` only lets in the players you add. `--password` works on the server, but no released client can send one yet, so nobody could join.
 - Players are recognised by a key their client makes, and they can't join without one. Roles and bans use it, but someone who deletes their key gets a new one.
 - A player who made a recovery code can get their account back with a new key, and the lost or stolen key stops working. In the first 14 days after a player's first join with a code you have to allow it: `recovery` shows who asks, `recovery move` allows it. Check first that it's really them. `--recovery-wait` changes the 14 days.
+- With `--staff-devices on` a role only counts on a PC you allowed, so somebody with a copy of an admin's key gets nothing. Join with your own PC first, then type `device` in the console: it shows who is waiting and what to type.
 
 ## Plugins
 
@@ -83,6 +84,7 @@ python tools/guard_test.py
 python tools/password_test.py
 python tools/secure_test.py
 python tools/recovery_test.py
+python tools/device_test.py
 python tools/flood_test.py
 python tools/ping_test.py
 python tools/near_test.py

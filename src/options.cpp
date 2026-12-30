@@ -56,6 +56,7 @@ static std::vector<option> option_table(server_options *o) {
         {"max", "1..255", [=](const std::string &v) { return whole(v, 1, 255, &o->max_players); }},
         {"max-per-ip", "a number, 0 = no limit", [](const std::string &v) { return whole(v, 0, 255, &g_max_per_ip); }},
         {"recovery-wait", "0..365", [](const std::string &v) { return whole(v, 0, 365, &g_recovery_wait_days); }},
+        {"staff-devices", "on|off", [](const std::string &v) { return on_off(v, &g_staff_devices); }},
         {"timeout", "1000..600000", [=](const std::string &v) { int ms; return whole(v, 1000, 600000, &ms) && (o->timeout_ms = (uint32_t)ms, true); }},
         {"name", "one line", [](const std::string &v) { static std::string name; name = v; g_server_name = name.c_str(); return v.find_first_of("\r\n") == std::string::npos; }},
         {"description", "one line, up to 120 bytes", [](const std::string &v) { return info_set_description(v.c_str()); }},
@@ -121,7 +122,7 @@ static void usage() {
            "             player's own unsynced traffic, plus the phase-1 owner relay, docs/09) or auto (local while no\n"
            "             other player is within 1500 m, off until they are all over 2000 m away; no relay) or shared\n"
            "             (local, and every player sends its own cars; convoy's spawn rule between players, docs/09)\n"
-           "                        [--auth required|optional|secure] [--allowlist on|off] [--password text] [--max-per-ip 8] [--recovery-wait 14] [--guest-hours 0] [--prop-roles owner,admin]\n"
+           "                        [--auth required|optional|secure] [--allowlist on|off] [--password text] [--max-per-ip 8] [--recovery-wait 14] [--staff-devices on|off] [--guest-hours 0] [--prop-roles owner,admin]\n"
            "  --auth: required (default): players without a player key are refused; optional lets them in;\n"
            "          secure = only the new login, which players from before it can't do\n"
            "  --allowlist: on = only the player keys in _allowlist.txt get in (add them with `allow <key> [name]`)\n"
@@ -129,6 +130,8 @@ static void usage() {
            "  --max-per-ip: how many players may join from one address (0 = no limit)\n"
            "  --recovery-wait: a recovery key gets an account back by itself once it's known here for this many days, before that you\n"
            "          have to allow it (the recovery command)\n"
+           "  --staff-devices: on = a role only counts on a PC that you allowed (the device command), so a stolen player key\n"
+           "          isn't enough. Players with an older client have no role then (default off)\n"
            "  --prop-roles: roles that may change props and layouts, with commas between; all = every player\n"
            "                        [--fatigue on|off] [--fines on|off] [--fuel on|off] [--speed-limit 90|65mph|off] [--traffic-density 0..10]\n"
            "  --fatigue ... --traffic-density: game settings that are the same for everyone. Without one (or with player) each\n"
