@@ -55,7 +55,7 @@ It's plain HTTP, so keep it inside your network.
 ## Security
 
 - Game traffic isn't encrypted.
-- There's no server password. `--allowlist on` only lets in the players you add.
+- `--allowlist on` only lets in the players you add. `--password` works on the server, but no released client can send one yet, so nobody could join.
 - Players are recognised by a key their client makes, and they can't join without one. Roles and bans use it, but someone who deletes their key gets a new one.
 
 ## Plugins
@@ -71,6 +71,7 @@ python tools/chat_test.py
 python tools/layout_test.py
 python tools/attach_test.py
 python tools/guard_test.py
+python tools/password_test.py
 python tools/fuzz_accessories.py server
 python tools/zone_test.py
 python tools/store_test.py

@@ -250,10 +250,14 @@ void send_challenge(player_slot &player) {
     }
     player.challenges_sent++;
     player.last_challenge_ms = now_ms();
-    send_msg(player.addr, otp::AUTH_CHALLENGE, player.id, player.challenge, otp::AUTH_CHALLENGE_SIZE);
+    uint8_t body[otp::AUTH_CHALLENGE_SIZE + otp::AUTH_SALT_SIZE];
+    memcpy(body, player.challenge, otp::AUTH_CHALLENGE_SIZE);
+    memcpy(body + otp::AUTH_CHALLENGE_SIZE, password_salt(), otp::AUTH_SALT_SIZE);
+    send_msg(player.addr, otp::AUTH_CHALLENGE, player.id, body, password_on() ? (int)sizeof body : otp::AUTH_CHALLENGE_SIZE);
 }
 bool key_proven(player_slot &player, const uint8_t *body, int body_len) {
-    if (body_len != (int)sizeof(otp::auth_proof_body) || !player.have_challenge) return false;
+    int size = (int)sizeof(otp::auth_proof_body);
+    if ((body_len != size && body_len != size + otp::AUTH_PASSWORD_SIZE) || !player.have_challenge) return false;
     otp::auth_proof_body proof;
     memcpy(&proof, body, sizeof proof);
     uint8_t signed_msg[otp::AUTH_MESSAGE_SIZE];

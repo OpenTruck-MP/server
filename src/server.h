@@ -279,6 +279,14 @@ const ban_entry *admin_ban(uint16_t id, std::string ip, std::string name, const 
 bool admin_unban(uint32_t id);
 int admin_update(const std::string &target, const std::string &build, std::string *err);
 
+// ---- admin/password.cpp: the server password (docs/04 "Server password") ----
+bool password_set(const std::string &text);  // --password; false = not 1..64 plain ASCII characters
+bool password_on();
+const uint8_t *password_salt();              // goes out with the challenge
+bool password_join_ok(const sockaddr_in &from, uint8_t join_flags, uint8_t *code, std::string *reason);  // before the challenge
+bool password_proof_ok(const player_slot &player, const uint8_t *body, int body_len, std::string *reason);  // AUTH_PROOF, after key_proven
+void password_tick();                        // forgets old wrong tries
+
 // ---- admin/allowlist.cpp: only listed player keys get in (docs/04 "Allowlist") ----
 extern bool g_allowlist_on;                             // --allowlist on
 void allowlist_load();

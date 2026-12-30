@@ -158,6 +158,12 @@ bool on_waiting_packet(const sockaddr_in &from, uint8_t *packet, int len) {
         refuse_text(from, otp::RF_BANNED, ban_text(*ban));
         return true;
     }
+    std::string why;
+    if (!password_proof_ok(ready.slot, packet + otp::HEADER_SIZE, len - otp::HEADER_SIZE, &why)) {
+        log_line("refused %s '%s': %s", addr_str(from), ready.slot.name.c_str(), why.c_str());
+        refuse_text(from, otp::RF_PASSWORD, why);
+        return true;
+    }
     if (!allowlist_ok(key)) {
         log_line("refused %s '%s': key %s isn't on the allowlist", addr_str(from), ready.slot.name.c_str(), key.c_str());
         refuse_text(from, otp::RF_KICKED, allowlist_refusal(key));
@@ -268,8 +274,15 @@ void on_join(const sockaddr_in &from, const uint8_t *body, int body_len) {
         if (same_addr(g_waiting[i].slot.addr, from) ||
             (g_waiting[i].slot.nonce == join.nonce && g_waiting[i].slot.addr.sin_addr.s_addr == from.sin_addr.s_addr))
             g_waiting.erase(g_waiting.begin() + i);
+    uint8_t flags = body_len > game_at + 1 ? body[game_at + 1] : 0, code;
+    std::string password_reason;
+    if (!password_join_ok(from, flags, &code, &password_reason)) {
+        log_line("refused %s '%s': %s", addr_str(from), name.c_str(), password_reason.c_str());
+        refuse_text(from, code, password_reason);
+        return;
+    }
     std::string plugin_reason;
-    if (!plugins_join_request(name, from, &plugin_reason)) {  // onJoinRequest (whitelists, passwords). RF_KICKED: today's
+    if (!plugins_join_request(name, from, &plugin_reason)) {  // onJoinRequest (whitelists). RF_KICKED: today's
         uint8_t refuse[2 + otp::MAX_SERVER_TEXT];             // clients show its reason text and stop auto-connecting
         send_msg(from, otp::REFUSE, 0, refuse, reason_body(refuse, otp::RF_KICKED, plugin_reason));
         return;

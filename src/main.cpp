@@ -18,6 +18,7 @@
 #include "otp.h"
 #include "hex.h"
 #include "monocypher.h"
+#include "password.h"
 #include "ot_rev.h"  // OT_GIT_REV (generated, cmake/git_rev.cmake)
 #include "server.h"
 #include "web.h"
@@ -283,12 +284,13 @@ static void on_info_req(const sockaddr_in &from, const uint8_t *body, int body_l
     for (auto &player : g_players) online += player.used;
     size_t name_len = strlen(g_server_name);
     if (name_len > otp::MAX_SERVER_NAME) name_len = otp::MAX_SERVER_NAME;
-    uint8_t reply[sizeof(otp::info_body) + otp::MAX_SERVER_NAME + 1];
+    uint8_t reply[sizeof(otp::info_body) + otp::MAX_SERVER_NAME + 2];
     otp::info_body info = {request.token, otp::VERSION, (uint8_t)online, (uint8_t)g_players.size(), (uint8_t)name_len};
     memcpy(reply, &info, sizeof info);
     memcpy(reply + sizeof info, g_server_name, name_len);
     reply[sizeof info + name_len] = g_game;
-    send_msg(from, otp::INFO, 0, reply, (int)(sizeof info + name_len + 1));
+    reply[sizeof info + name_len + 1] = password_on() ? otp::IF_PASSWORD : 0;
+    send_msg(from, otp::INFO, 0, reply, (int)(sizeof info + name_len + 2));
     if (g_verbose) log_line("info request from %s", addr_str(from));
 }
 
@@ -428,6 +430,13 @@ void on_packet(const sockaddr_in &from, uint8_t *packet, int len) {
 
 static void on_quit() { g_quit_requested = true; }
 
+static int password_key_print(const char *text, const char *salt_hex) {  // tools/password_test.py: Python has no Argon2
+    uint8_t salt[otp::AUTH_SALT_SIZE], key[password::KEY_SIZE];
+    if (strlen(salt_hex) != sizeof salt * 2 || !hex::decode(salt_hex, sizeof salt, salt)) return 2;
+    password::make_key(text, salt, key);
+    for (uint8_t byte : key) printf("%02x", byte);
+    return 0;
+}
 int main(int argc, char **argv) {
     const char *bind_ip = "127.0.0.1";
     int port = otp::DEFAULT_PORT, max_players = 32;
@@ -511,6 +520,13 @@ int main(int argc, char **argv) {
             }
             g_allowlist_on = !strcmp(mode, "on");
         }
+        else if (!strcmp(argv[i], "--password") && i + 1 < argc) {
+            if (!password_set(argv[++i])) {
+                printf("bad --password (1 to 64 characters: English letters, digits, spaces and signs)\n");
+                return 2;
+            }
+        }
+        else if (!strcmp(argv[i], "--password-key") && i + 2 < argc) return password_key_print(argv[i + 1], argv[i + 2]);  // for the tests
         else if (!strcmp(argv[i], "--max-per-ip") && i + 1 < argc) g_max_per_ip = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--prop-roles") && i + 1 < argc) g_prop_roles = argv[++i];
         else if (!strcmp(argv[i], "--handover") && i + 1 < argc) {
@@ -552,9 +568,10 @@ int main(int argc, char **argv) {
                    "             player's own unsynced traffic, plus the phase-1 owner relay, docs/09) or auto (local while no\n"
                    "             other player is within 1500 m, off until they are all over 2000 m away; no relay) or shared\n"
                    "             (local, and every player sends its own cars; convoy's spawn rule between players, docs/09)\n"
-                   "                        [--auth required|optional] [--allowlist on|off] [--max-per-ip 8] [--prop-roles owner,admin]\n"
+                   "                        [--auth required|optional] [--allowlist on|off] [--password text] [--max-per-ip 8] [--prop-roles owner,admin]\n"
                    "  --auth: required (default): players without a player key are refused; optional lets them in\n"
                    "  --allowlist: on = only the player keys in _allowlist.txt get in (add them with `allow <key> [name]`)\n"
+                   "  --password: players have to type this to join (needs a client that knows passwords and --auth required)\n"
                    "  --max-per-ip: how many players may join from one address (0 = no limit)\n"
                    "  --prop-roles: roles that may change props and layouts, with commas between; all = every player\n"
                    "  --handover: under --traffic shared, a car moves to the player next to it when its owner drives\n"
@@ -578,6 +595,10 @@ int main(int argc, char **argv) {
     }
     if (g_allowlist_on && !g_auth_required) {
         printf("--allowlist on needs --auth required\n");
+        return 2;
+    }
+    if (password_on() && !g_auth_required) {
+        printf("--password needs --auth required\n");
         return 2;
     }
     g_world_time_base_ms = now_ms();
@@ -647,6 +668,7 @@ int main(int argc, char **argv) {
     roles_load();
     allowlist_load();
     prop_models_load();
+    if (password_on()) log_line("password: on, only opentruck clients that know passwords can join");
     mutes_load();
     g_start_ms = now_ms();
     token_load(admin_token);
@@ -725,6 +747,7 @@ int main(int argc, char **argv) {
             roles_tick();
             allowlist_tick();
             prop_models_tick();
+            password_tick();
             traffic_pick_owner();
             traffic_auto_tick();
             traffic_handover_tick(traffic_shared_on());

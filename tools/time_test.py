@@ -97,6 +97,9 @@ try:
     send(JOIN, struct.pack('<IHB', 77, 1, 3) + b'ann')
     check(pump(lambda: 'slower' in text(), 5) and 'set 23:59 x100' in text(), 'set the time and the rate')
     check(any(f'later 00:0{m} x100' in text() and f'slower 00:0{m} x20' in text() for m in (1, 2)), 'it runs on past midnight, a new rate keeps the time')
+    def rates():
+        return [struct.unpack_from('<df', b)[1] for t, b in got if t == WORLD_TIME]
+    pump(lambda: rates()[-1:] == [20], 2)  # the log can be ahead of the packet
     times = [struct.unpack_from('<df', b) for t, b in got if t == WORLD_TIME]
     check(any(abs(a - 86340) < 60 and r == 100 for a, r in times) and times[-1][1] == 20, 'players get both')
     cmd('time 08:15', 'time of day set to 08:15')
