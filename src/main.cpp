@@ -367,6 +367,7 @@ void on_packet(const sockaddr_in &from, uint8_t *packet, int len) {
     switch (header.type) {
     case otp::LEAVE: remove_player(*sender, otp::RM_LEFT); break;
     case otp::KEEPALIVE: break;
+    case otp::PING: on_ping(*sender, body, body_len); break;
     case otp::RECOVERY_SET: on_recovery_set(*sender, body, body_len); break;
     case otp::AUTH_PROOF: on_auth_proof(*sender, body, body_len); break;
     case otp::CHAT_SEND: on_chat_send(*sender, body, body_len); break;
@@ -562,6 +563,7 @@ int main(int argc, char **argv) {
             }
             waiting_tick();
             secure_tick();
+            pings_tick();
             bans_tick();
             shared_bans_tick();
             roles_tick();

@@ -67,3 +67,27 @@ void on_info_req(const sockaddr_in &from, const uint8_t *body, int body_len) {
     send_msg(from, otp::INFO, 0, reply.data(), (int)reply.size());
     if (g_verbose) log_line("info request from %s", addr_str(from));
 }
+
+// Pings (PING, PONG, PINGS): each client measures its own and tells us, we tell everyone.
+void on_ping(player_slot &player, const uint8_t *body, int body_len) {
+    otp::ping_body ping;
+    if (body_len < (int)sizeof ping) return;
+    memcpy(&ping, body, sizeof ping);
+    player.sends_ping = true;
+    player.ping = ping.ms;
+    send_msg(player.addr, otp::PONG, player.id, &ping.time, sizeof ping.time);
+}
+void pings_tick() {
+    static uint64_t s_next_ms;
+    if (now_ms() < s_next_ms) return;
+    s_next_ms = now_ms() + 2000;
+    uint8_t body[1 + 255 * sizeof(otp::ping_entry)] = {};
+    for (auto &player : g_players) {
+        if (!player.used || player.ping == otp::NO_PING || body[0] == 255) continue;
+        otp::ping_entry entry = {player.id, player.ping};
+        memcpy(body + 1 + body[0]++ * sizeof entry, &entry, sizeof entry);
+    }
+    if (!body[0]) return;
+    for (auto &player : g_players)
+        if (player.used && player.sends_ping) send_msg(player.addr, otp::PINGS, 0, body, 1 + body[0] * (int)sizeof(otp::ping_entry));
+}

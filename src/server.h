@@ -65,6 +65,8 @@ struct player_slot {
     std::string login_key;  // the key they logged in with. Another one than key_id after a recovery (recovery.cpp)
     uint8_t login_public[otp::AUTH_KEY_SIZE] = {};  // the same as the whole public key, only after the secure login
     uint64_t last_recovery_ms = 0;
+    bool sends_ping = false;
+    uint16_t ping = otp::NO_PING;  // ms, as their client measured it
     struct prop_request {
         uint32_t request, prop;  // prop 0 = refused
     };
@@ -101,6 +103,8 @@ extern bool g_verbose;
 extern const char *g_server_name;
 extern games::id_t g_game;  // --game: which game this server is for; other clients are refused (RF_GAME)
 extern uint16_t g_next_player_id;
+void on_ping(player_slot &player, const uint8_t *body, int body_len);  // info.cpp
+void pings_tick();
 void send_world_time(const sockaddr_in &to);
 const char *addr_str(const sockaddr_in &addr);  // "ip:port", a ring of 4 results
 void remove_player(player_slot &player, uint8_t reason);
