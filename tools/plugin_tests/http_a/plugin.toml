@@ -1,0 +1,6 @@
+id = "http_a"
+name = "Web request test"
+version = "1"
+api = 1
+http = true
+allowed_hosts = ["example.com", "*.example.org", "localhost:43191", "localhost"]

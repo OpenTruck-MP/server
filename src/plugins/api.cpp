@@ -458,6 +458,7 @@ void build_api(plugin &p, api_doc *doc) {
         contact_api_types(doc);
         zones_api_types(doc);
         store_api_types(doc);
+        http_api_types(doc);
     }
     auto cls = luabridge::getGlobalNamespace(L).beginClass<lua_player>("Player");
     player_binder<decltype(cls)>{cls, doc}
@@ -539,6 +540,7 @@ void build_api(plugin &p, api_doc *doc) {
     build_money_api(L, doc);
     build_settings_api(L, p, doc);
     build_bus_api(L, doc);
+    build_http_api(L, doc);
     lua_pushinteger(L, API_VERSION);
     lua_setfield(L, -2, "api");
     lua_newtable(L);

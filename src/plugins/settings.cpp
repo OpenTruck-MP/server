@@ -20,6 +20,12 @@ void make_file(const plugin &p, const std::string &path, const std::string &defa
     fprintf(out, "# Your settings for the plugin %s. An update doesn't change this file.\n", p.id.c_str());
     fprintf(out, "# Take the # away in front of a setting to change it, save, then run: plugin reload %s\n\n", p.id.c_str());
     fprintf(out, "# false = don't load this plugin\n#enabled = false\n");
+    if (p.http_asked) {
+        std::string sites;
+        for (auto &site : p.http_sites) sites += (sites.empty() ? "" : ", ") + site;
+        fprintf(out, "# true = let this plugin use the web. The sites it wants: %s\n#http = true\n", sites.empty() ? "none" : sites.c_str());
+        fprintf(out, "# More sites it may use. The only way to one on your own network, and http:// works for these too\n#http_hosts = [\"192.168.1.20:8080\"]\n");
+    }
     size_t at = defaults.compare(0, 3, "\xef\xbb\xbf") ? 0 : 3;
     if (at < defaults.size()) fputc('\n', out);
     while (at < defaults.size()) {
@@ -40,7 +46,8 @@ bool settings_load(plugin &p, bool *enabled, std::string *err) {
     std::string defaults, text, path = g_layout_dir + OT_SLASH "plugin_settings" OT_SLASH + p.id + ".toml";
     if (read_file(p.dir + OT_SLASH "settings.toml", &defaults)) {
         if (!toml_parse(defaults, &p.settings, err)) return *err = "settings.toml " + *err, false;
-        if (p.settings.count("enabled")) return *err = "settings.toml can't have a setting named enabled", false;
+        for (const char *ours : {"enabled", "http", "http_hosts"})
+            if (p.settings.count(ours)) return *err = std::string("settings.toml can't have a setting named ") + ours, false;
     }
     if (!read_file(path, &text)) {
         make_file(p, path, defaults);
@@ -50,6 +57,15 @@ bool settings_load(plugin &p, bool *enabled, std::string *err) {
     std::string name = "plugin_settings/" + p.id + ".toml";
     if (!toml_parse(text, &changed, err)) return *err = name + " " + *err, false;
     for (auto &[key, value] : changed) {
+        if (key == "http") {
+            if (value.kind != toml_value::BOOL) return *err = name + ": http must be true or false", false;
+            p.http_on = value.flag;
+            continue;
+        }
+        if (key == "http_hosts") {
+            if (!http_sites_read(value, "http_hosts", &p.http_own_sites, err)) return *err = name + ": " + *err, false;
+            continue;
+        }
         auto known = p.settings.find(key);
         if (key != "enabled" && known == p.settings.end()) {
             log_line("plugins: %s: %s has '%s', which this plugin doesn't know", p.id.c_str(), name.c_str(), key.c_str());

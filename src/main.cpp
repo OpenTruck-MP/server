@@ -20,6 +20,7 @@
 #include "monocypher.h"
 #include "ot_rev.h"  // OT_GIT_REV (generated, cmake/git_rev.cmake)
 #include "server.h"
+#include "web.h"
 
 SOCKET g_udp_socket = INVALID_SOCKET;
 uint32_t g_send_seq;
@@ -799,6 +800,7 @@ int main(int argc, char **argv) {
         }
     plugins_stop();
     money_stop();
+    web_stop(3000);  // what onShutdown sent
     for (auto &conn : g_http_conns) closesocket(conn.sock);
     if (g_http_listener != INVALID_SOCKET) closesocket(g_http_listener);
     closesocket(g_udp_socket);

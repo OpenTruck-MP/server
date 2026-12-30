@@ -55,8 +55,8 @@ add_custom_target(ot_rev
           -P ${CMAKE_CURRENT_SOURCE_DIR}/shared/cmake/git_rev.cmake
   BYPRODUCTS ${OT_REV_DIR}/ot_rev.h VERBATIM)
 
-add_executable(opentruck_server src/main.cpp src/players.cpp src/props.cpp src/props_layouts.cpp src/props_rules.cpp src/traffic.cpp src/traffic_handover.cpp src/jobs.cpp src/companies.cpp src/weather.cpp src/ghost.cpp src/mapstyle.cpp src/raycast.cpp src/chat.cpp src/validate.cpp src/money.cpp src/admin/bans.cpp src/admin/allowlist.cpp src/admin/roles.cpp src/admin/http.cpp src/admin/api.cpp src/admin/activity.cpp src/admin/page.cpp
-               src/plugins/plugins.cpp src/plugins/api.cpp src/plugins/toml.cpp src/plugins/settings.cpp src/plugins/typings.cpp src/plugins/api_world.cpp src/plugins/api_chat.cpp src/plugins/api_props.cpp src/plugins/api_raycast.cpp src/plugins/api_net.cpp src/plugins/api_contact.cpp src/plugins/api_zones.cpp src/plugins/api_store.cpp src/plugins/api_db.cpp src/plugins/api_money.cpp src/plugins/api_bus.cpp src/plugins/store_files.cpp src/plugins/lua_json.cpp src/plugins/bundle.cpp src/plat.cpp)
+add_executable(opentruck_server src/main.cpp src/players.cpp src/props.cpp src/props_layouts.cpp src/props_rules.cpp src/traffic.cpp src/traffic_handover.cpp src/jobs.cpp src/companies.cpp src/weather.cpp src/ghost.cpp src/mapstyle.cpp src/raycast.cpp src/chat.cpp src/validate.cpp src/money.cpp src/web.cpp src/web_send.cpp src/admin/bans.cpp src/admin/allowlist.cpp src/admin/roles.cpp src/admin/http.cpp src/admin/api.cpp src/admin/activity.cpp src/admin/page.cpp
+               src/plugins/plugins.cpp src/plugins/api.cpp src/plugins/toml.cpp src/plugins/settings.cpp src/plugins/typings.cpp src/plugins/api_world.cpp src/plugins/api_chat.cpp src/plugins/api_props.cpp src/plugins/api_raycast.cpp src/plugins/api_net.cpp src/plugins/api_contact.cpp src/plugins/api_zones.cpp src/plugins/api_store.cpp src/plugins/api_db.cpp src/plugins/api_money.cpp src/plugins/api_bus.cpp src/plugins/api_http.cpp src/plugins/store_files.cpp src/plugins/lua_json.cpp src/plugins/bundle.cpp src/plat.cpp)
 # Plugin IDE typings from the binding table (docs/18): regenerated on every build so they can't drift from api.cpp.
 # The plugins repo takes its copies from here (its tools/update_typings.ps1).
 set(OT_TYPINGS_DIR "${CMAKE_BINARY_DIR}/typings")
@@ -72,7 +72,17 @@ target_include_directories(opentruck_server PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}
 target_include_directories(opentruck_server SYSTEM PRIVATE "${LUABRIDGE_DIR}")  # no /W4 noise from its templates
 target_link_libraries(opentruck_server PRIVATE monocypher luau sqlite3)
 if(WIN32)
-  target_link_libraries(opentruck_server PRIVATE ws2_32 bcrypt)
+  target_link_libraries(opentruck_server PRIVATE ws2_32 bcrypt winhttp)
+else()
+  find_package(Threads REQUIRED)
+  target_link_libraries(opentruck_server PRIVATE Threads::Threads)
+  find_package(CURL)  # ot.http (libcurl4-openssl-dev on Debian and Ubuntu)
+  if(CURL_FOUND)
+    target_link_libraries(opentruck_server PRIVATE CURL::libcurl)
+    target_compile_definitions(opentruck_server PRIVATE OT_CURL)
+  else()
+    message(WARNING "libcurl not found: the server builds, but plugins can't make web requests")
+  endif()
 endif()
 if(MSVC)
   target_compile_options(opentruck_server PRIVATE /W4)

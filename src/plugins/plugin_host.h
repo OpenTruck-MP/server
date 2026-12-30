@@ -125,6 +125,8 @@ struct plugin {
     uint64_t calls = 0;
     uint32_t generation = 0;  // +1 per load: async callbacks (raycast) from an older load are dropped
     std::map<std::string, toml_value> settings;  // ot.settings
+    bool http_asked = false, http_on = false;             // ot.http: plugin.toml asks, the host's settings file allows
+    std::vector<std::string> http_sites, http_own_sites;  // allowed_hosts, and http_hosts from the host
     bool client_only = false; // no server entry, only client/ code (bundle.cpp offers it while this is set)
 };
 
@@ -167,6 +169,14 @@ void add_table(lua_State *L, api_doc *doc, const char *name, const char *text, c
 void build_bus_api(lua_State *L, api_doc *doc);
 void bus_release(const plugin &p);  // unloading: what it provides and listens to
 void bus_tick();                    // delivers events
+
+// ---- api_http.cpp: ot.http ----
+bool http_setup(plugin &p, const std::map<std::string, toml_value> &toml, std::string *err);  // plugin.toml: http, allowed_hosts
+bool http_sites_read(const toml_value &value, const char *what, std::vector<std::string> *out, std::string *err);
+void http_log(plugin &p);  // loading: who may reach what
+void http_tick();          // answers, and the reminder about plugins that may use any site
+void build_http_api(lua_State *L, api_doc *doc);  // the opentruck table is on top of the stack
+void http_api_types(api_doc *doc);
 
 // ---- settings.cpp: ot.settings ----
 bool settings_load(plugin &p, bool *enabled, std::string *err);  // *enabled only changes when the host's file says so

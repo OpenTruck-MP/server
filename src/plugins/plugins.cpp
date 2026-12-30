@@ -192,6 +192,7 @@ bool load(plugin &p) {
         return fail("plugin.toml needs api = " + std::to_string(API_VERSION));
     auto enabled = toml.find("enabled");
     bool on = enabled == toml.end() || enabled->second.kind != toml_value::BOOL || enabled->second.flag, was_on = on;
+    if (!http_setup(p, toml, &err)) return fail("plugin.toml " + err);
     if (!settings_load(p, &on, &err)) return fail(err);
     if (!on) {
         p.status = was_on ? "off (enabled = false in plugin_settings/" + p.id + ".toml)" : "off (enabled = false in plugin.toml)";
@@ -225,8 +226,7 @@ bool load(plugin &p) {
         log_line("plugins: loaded %s %s '%s' (client only)", p.id.c_str(), p.version.c_str(), p.name.c_str());
         return true;
     }
-    auto http = toml.find("http");
-    if (http != toml.end() && http->second.flag) log_line("plugins: %s asks for http, which is not available yet", p.id.c_str());
+    http_log(p);
     std::string source, main_path = p.dir + OT_SLASH + p.main;
     std::replace(main_path.begin(), main_path.end(), '/', OT_SLASH_C);
     if (p.main.find("..") != std::string::npos || !read_file(main_path, &source)) return fail("no " + p.main);
@@ -370,6 +370,7 @@ void plugins_tick() {
     zones_tick();
     bus_tick();
     store_tick();
+    http_tick();
     rebuild_bundles();  // after a fault unloaded one
     if (now - g_last_positions_ms >= 500) {  // onPositions at 2 Hz
         g_last_positions_ms = now;
