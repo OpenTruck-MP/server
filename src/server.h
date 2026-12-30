@@ -157,6 +157,8 @@ extern bool g_zones_on_map;    // --zones-on-map: new zones are on the public ma
 void host_zones_load();
 void host_zones_tick();
 std::vector<host_zone_info> host_zones();
+void zone_list_changed();       // zone_list.cpp: the zones for the players' own maps (ZONES)
+void zone_list_tick();
 std::string zone_corners_json(const zone_shape &shape);  // [x,z,x,z,...] in metres, for the maps
 bool zones_cmd(const char *line);  // zones | zone ...; false = not ours
 bool zones_from_player(player_slot &sender, const std::string &cmd, const std::string &args);  // /zones, /zone; false = they may not

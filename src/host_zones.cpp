@@ -10,7 +10,7 @@
 #include "list_file.h"
 
 static const char *const STAFF = "server.zones";
-constexpr size_t MAX_ZONES = 200, MAX_NAME = 24, MAX_CORNERS = 24;  // the map site takes 128 KB in all
+constexpr size_t MAX_ZONES = otp::MAX_ZONES, MAX_NAME = otp::MAX_ZONE_NAME, MAX_CORNERS = otp::MAX_ZONE_CORNERS;  // the map site takes 128 KB in all
 constexpr double MIN_RADIUS = 10, MAX_RADIUS = 100000, MAX_COORD = 1e7;
 constexpr uint64_t SAY_AGAIN_MS = 30000;    // the same text to the same player: driving in circles on the edge isn't spam
 
@@ -117,6 +117,7 @@ static void use(bool tell = true) {  // tell = name the lines that don't work
             if (was.info.name == made.info.name) made.visits = was.visits;  // who is in it isn't greeted again
         g_zones.push_back(std::move(made));
     }
+    zone_list_changed();
 }
 void host_zones_load() {
     if (!g_file.load()) return;
@@ -327,6 +328,7 @@ void host_zones_tick() {
         use();
         log_line("zones: the file changed, %zu zones", g_zones.size());
     }
+    zone_list_tick();
     std::vector<uint16_t> ghosts;
     uint64_t now = now_ms();
     for (auto &z : g_zones) {
