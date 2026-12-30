@@ -84,6 +84,7 @@ bool call(plugin &p, int nargs, int nresults, const char *what, int budget_ms = 
     return false;
 }
 
+void announce_unload(plugin &leaving, bool tell_itself);
 void unload(plugin &p, const std::string &why, bool run_on_unload) {
     if (p.client_only) {
         p.client_only = false;
@@ -92,8 +93,10 @@ void unload(plugin &p, const std::string &why, bool run_on_unload) {
         log_line("plugins: %s %s", p.id.c_str(), why.c_str());
         return;
     }
-    if (!p.L) return;
+    if (!p.L || p.unloading) return;
     g_bundles_dirty = true;
+    p.unloading = true;
+    if (p.status == "running") announce_unload(p, run_on_unload);
     if (run_on_unload)
         for (int ref : std::vector<int>(p.handlers[EV_UNLOAD])) {
             lua_settop(p.T, 0);
@@ -114,7 +117,7 @@ void unload(plugin &p, const std::string &why, bool run_on_unload) {
     p.loading.clear();
     p.module_ref = LUA_NOREF;
     p.mem_limited = false;
-    p.unload_pending = false;
+    p.unload_pending = p.unloading = false;
     p.status = why;
     log_line("plugins: %s %s", p.id.c_str(), why.c_str());
 }
@@ -123,7 +126,7 @@ void finish(plugin &p) {  // a plugin that hit the fault limit goes once its cal
 }
 
 template <class Push> void fire(plugin &p, event_id event, Push push_args) {
-    if (!p.L) return;
+    if (!p.L || p.unloading) return;
     for (int ref : std::vector<int>(p.handlers[event])) {  // a copy: handlers may add handlers
         if (!p.L || p.unload_pending) break;
         lua_settop(p.T, 0);
@@ -132,6 +135,23 @@ template <class Push> void fire(plugin &p, event_id event, Push push_args) {
         lua_settop(p.T, 0);
     }
     finish(p);
+}
+void announce_unload(plugin &leaving, bool tell_itself) {  // onPluginShutdown
+    if (tell_itself)
+        for (int ref : std::vector<int>(leaving.handlers[EV_PLUGIN_SHUTDOWN])) {
+            lua_settop(leaving.T, 0);
+            lua_getref(leaving.T, ref);
+            lua_pushboolean(leaving.T, 1);
+            lua_pushstring(leaving.T, leaving.id.c_str());
+            call(leaving, 2, 0, "onPluginShutdown");
+        }
+    for (auto &other : g_list)
+        if (other.get() != &leaving)
+            fire(*other, EV_PLUGIN_SHUTDOWN, [&](lua_State *T) {
+                lua_pushboolean(T, 0);
+                lua_pushstring(T, leaving.id.c_str());
+                return 2;
+            });
 }
 template <class Push> void fire_all(event_id event, Push push_args) {
     for (auto &p : g_list) fire(*p, event, push_args);
@@ -306,6 +326,9 @@ void plugins_start(const std::string &dir) {
     rebuild_bundles();
 }
 
+void plugins_shutdown() {
+    fire_all(EV_SHUTDOWN, [](lua_State *) { return 0; });
+}
 void plugins_stop() {
     for (auto &p : g_list) unload(*p, "unloaded (shutdown)", true);
 }

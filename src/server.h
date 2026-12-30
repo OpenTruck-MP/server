@@ -83,6 +83,8 @@ const char *addr_str(const sockaddr_in &addr);  // "ip:port", a ring of 4 result
 void remove_player(player_slot &player, uint8_t reason);
 void on_packet(const sockaddr_in &from, uint8_t *packet, int len);
 void relay(player_slot &sender, uint8_t *packet, int len);  // to everyone else, header.player = the sender
+void world_time_set(double day_secs);    // seconds since midnight, now, for everyone
+bool world_time_set_rate(double rate);   // game seconds per real second; false = out of range
 bool world_time_get(double *day_secs, float *rate);  // false until someone set or reported the time of day
 const char *server_rev();                            // OT_GIT_REV
 void server_cmd_run(const char *line);               // a server_cmd.txt line from the admin page's console
@@ -360,6 +362,7 @@ void plugins_start(const std::string &dir);  // "" = off (--plugins off)
 void plugins_stop();
 void plugins_tick();  // from the 100 ms server tick: timers, onTick
 bool plugins_join_request(const std::string &name, const sockaddr_in &from, std::string *reason);  // false = refuse
+void plugins_shutdown();  // onShutdown, before the players are removed
 void plugins_player_joined(const player_slot &player);
 void plugins_player_left(const player_slot &player, uint8_t reason);
 void plugins_cmd(const char *line);  // server_cmd.txt: plugin list|reload|unload

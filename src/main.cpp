@@ -74,10 +74,30 @@ const char *addr_str(const sockaddr_in &addr) {
     return out;
 }
 
+static void send_world_time_all();
+void world_time_set(double day_secs) {  // from here on, for everyone
+    g_world_time_known = true;
+    g_world_time_secs = day_secs;
+    g_world_time_base_ms = now_ms();
+    send_world_time_all();
+}
+bool world_time_set_rate(double rate) {  // the time of day carries on from here at the new rate; false = out of range
+    if (!(rate > 0 && rate <= MAX_TIME_RATE)) return false;
+    if ((float)rate == g_world_time_rate) return true;
+    g_world_time_secs = world_time_now();
+    g_world_time_base_ms = now_ms();
+    g_world_time_rate = (float)rate;
+    send_world_time_all();
+    return true;
+}
 void send_world_time(const sockaddr_in &to) {
     if (!g_world_time_known) return;
     otp::world_time_body world_time = {world_time_now(), g_world_time_rate};
     send_msg(to, otp::WORLD_TIME, 0, &world_time, sizeof world_time);
+}
+static void send_world_time_all() {
+    for (auto &player : g_players)
+        if (player.used) send_world_time(player.addr);
 }
 
 
@@ -218,24 +238,13 @@ static void server_cmd(const char *line) {
             log_line("cmd: usage: time HH:MM");
             return;
         }
-        g_world_time_known = true;
-        g_world_time_secs = hours * 3600.0 + minutes * 60.0;
-        g_world_time_base_ms = now_ms();
-        for (auto &player : g_players)
-            if (player.used) send_world_time(player.addr);
+        world_time_set(hours * 3600.0 + minutes * 60.0);
         log_line("time of day set to %02d:%02d (rate %.2f)", hours, minutes, g_world_time_rate);
     } else if (count >= 1 && !strcmp(words[0], "rate")) {  // rate [n]: game seconds per real second, live (until a restart)
         float rate = count >= 2 ? (float)atof(words[1]) : g_world_time_rate;
-        if (!(rate > 0 && rate <= MAX_TIME_RATE)) {
+        if (!world_time_set_rate(rate)) {
             log_line("cmd: usage: rate [n]  (above 0, up to %.0f; 20 = open roads, 3 = cities)", MAX_TIME_RATE);
             return;
-        }
-        if (rate != g_world_time_rate) {
-            g_world_time_secs = world_time_now();  // the time of day carries on from here at the new rate
-            g_world_time_base_ms = now_ms();
-            g_world_time_rate = rate;
-            for (auto &player : g_players)
-                if (player.used) send_world_time(player.addr);
         }
         log_line("time runs at rate %.2f (a day takes %.1f real hours); --rate keeps it across restarts", rate, 24.0 / rate);
     } else {
@@ -772,6 +781,7 @@ int main(int argc, char **argv) {
         }
     }
     log_line("shutting down");
+    plugins_shutdown();  // while everyone is still here
     if (g_props_dirty) {
         size_t written;
         layout_write(layout_path("_autosave"), &written, &AUTOSAVE_SET);

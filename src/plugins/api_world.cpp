@@ -173,6 +173,40 @@ int l_weather_set(lua_State *L) {
     weather_set(lua_toboolean(L, 1), (float)minutes, ("plugin " + plugin_of(L)->id).c_str());
     return 0;
 }
+int l_time_get(lua_State *L) {
+    double secs;
+    float rate;
+    if (!world_time_get(&secs, &rate)) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_createtable(L, 0, 4);
+    lua_pushinteger(L, (int)(secs / 3600));
+    lua_setfield(L, -2, "hour");
+    lua_pushinteger(L, (int)(secs / 60) % 60);
+    lua_setfield(L, -2, "minute");
+    lua_pushnumber(L, secs);
+    lua_setfield(L, -2, "seconds");
+    lua_pushnumber(L, rate);
+    lua_setfield(L, -2, "rate");
+    return 1;
+}
+int l_time_set(lua_State *L) {
+    double hour = luaL_checknumber(L, 1), minute = luaL_optnumber(L, 2, 0);
+    if (!(hour >= 0 && hour < 24) || !(minute >= 0 && minute < 60) || !(hour * 3600 + minute * 60 < otp::DAY_SECS))
+        luaL_error(L, "time.set: an hour from 0 to 23 and a minute from 0 to 59");
+    world_time_set(hour * 3600 + minute * 60);
+    return 0;
+}
+int l_time_rate(lua_State *L) {
+    if (!world_time_set_rate(luaL_checknumber(L, 1))) luaL_error(L, "time.setRate: out of range, 20 is the game's own speed on open roads");
+    return 0;
+}
+const sub_fn TIME[] = {
+    {"get", l_time_get, "() -> GameTime?", "The time of day everyone has now. nil until somebody set it or the first player joined."},
+    {"set", l_time_set, "(hour: number, minute: number?) -> ()", "Sets the time of day for everyone now, like the `time` command."},
+    {"setRate", l_time_rate, "(rate: number) -> ()", "How many game seconds go by in a real one, for everyone, until the server restarts."},
+};
 const sub_fn WEATHER[] = {
     {"get", l_weather_get, "() -> Weather", "The weather everyone has now and the seconds until the next roll."},
     {"set", l_weather_set, "(rain: boolean, minutes: number?) -> ()",
@@ -243,12 +277,15 @@ void world_api_types(api_doc *doc) {
                           "metres, y = height), the map DLC it needs (\"\" = base game, e.g. \"dlc_tx\"); distance only "
                           "from nearest."});
     doc->types.push_back({"CompanyCargo", "{ sends: { string }, accepts: { string } }", "ot.jobs.cargo(company)."});
+    doc->types.push_back({"GameTime","{ hour: number, minute: number, seconds: number, rate: number }",
+                          "ot.time.get(). seconds = since midnight, rate = game seconds per real second."});
     doc->types.push_back({"Weather","{ rain: boolean, secondsLeft: number }", "ot.weather.get()."});
     doc->types.push_back({"WeatherRoll", WEATHER_ROLL_TYPE, "A weather roll: rain or clear, for `minutes` (real time)."});
 }
 
 void build_world_api(lua_State *L, api_doc *doc) {
     add_table(L, doc, "jobs", "Server freight jobs (docs/11 \"Server jobs\").", JOBS, std::size(JOBS));
+    add_table(L, doc, "time", "The time of day, the same for everyone (docs/08).", TIME, std::size(TIME));
     add_table(L, doc, "weather", "The shared weather (docs/08).", WEATHER, std::size(WEATHER));
     add_table(L, doc, "traffic", "Who gets AI traffic (docs/09, --traffic).", TRAFFIC, std::size(TRAFFIC));
     add_table(L, doc, "ghost",

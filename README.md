@@ -78,6 +78,7 @@ python tools/db_test.py
 python tools/money_test.py
 python tools/permission_test.py
 python tools/settings_test.py
+python tools/time_test.py
 ```
 
 `admin_test.py` and `prop_test.py` need a test server started with `--auth optional --prop-roles all`, the top of each file says how. `fake_client.py` is a fake player you can drive around.

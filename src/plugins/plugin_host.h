@@ -23,7 +23,7 @@ constexpr size_t MAX_TIMERS = 1000;
 // generated typings (typings.cpp). Names are static: Luau keeps the debug-name pointer.
 enum event_id {
     EV_LOAD, EV_UNLOAD, EV_TICK, EV_PLAYER_JOIN, EV_PLAYER_LEAVE, EV_JOIN_REQUEST, EV_WEATHER_ROLL, EV_POSITIONS, EV_PAUSE,
-    EV_RESUME, EV_CHAT, EV_CLIENT_MESSAGE, EV_CONTACT, EV_ZONE_ENTER, EV_ZONE_EXIT, EV_COUNT
+    EV_RESUME, EV_CHAT, EV_CLIENT_MESSAGE, EV_CONTACT, EV_ZONE_ENTER, EV_ZONE_EXIT, EV_SHUTDOWN, EV_PLUGIN_SHUTDOWN, EV_COUNT
 };
 struct event_info {
     const char *name, *handler, *doc;
@@ -63,6 +63,11 @@ inline const event_info EVENTS[EV_COUNT] = {
     {"onZoneExit", "(p: Player, zone: Zone) -> ()",
      "A player's truck left one of your zones: 2 m past the edge, so parking on it doesn't repeat. Also when they leave the "
      "server (p.online is false then)."},
+    {"onShutdown", "() -> ()",
+     "The server is stopping. Everyone is still online, so p:send works. onUnload comes after it. Not when the server is killed or crashes."},
+    {"onPluginShutdown", "(self: boolean, id: string) -> ()",
+     "A plugin is about to unload or reload. self is true when it is this one (onUnload comes next), id is its plugin id. A plugin "
+     "that is stopped for errors doesn't hear about itself."},
 };
 // remove_reason (otp.h) as plugins see it; LeaveReason in the typings.
 inline const char *const LEAVE_REASONS[] = {"left", "timeout", "replaced", "shutdown", "kicked", "banned"};
@@ -96,6 +101,7 @@ struct plugin {
     bool mem_limited = false;  // the cap applies once the libraries are set up
     int64_t deadline = 0;      // QueryPerformanceCounter ticks while a call runs, else 0
     int budget_ms = 0;
+    bool unloading = false;    // in unload(): no events, and not a second time
     bool unload_pending = false;
     std::string unload_why;
     std::vector<int> handlers[EV_COUNT];
