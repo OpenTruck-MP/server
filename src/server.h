@@ -186,6 +186,7 @@ bool mapfeed_set(const char *value);                       // --public-map on | 
 bool mapfeed_set_address(const std::string &value);         // --map-address host[:port] | off (default); false = bad
 void mapfeed_start(const char *bind_ip);                   // on by default, except when only this PC can join
 void mapfeed_tick();
+const std::string &mapfeed_address();                       // "" = none
 void mapfeed_stop();                                       // tells the site we're gone
 void on_map_share(player_slot &sender, const uint8_t *body, int body_len);
 
@@ -604,6 +605,10 @@ int secure_open(const sockaddr_in &from, uint8_t *packet, int len);
 void secure_forget(const sockaddr_in &addr);
 void on_secure_join(const sockaddr_in &from, const uint8_t *body, int body_len, int secure_at, const secure_player &player);
 void on_secure_auth(const sockaddr_in &from, const uint8_t *body, int body_len);
+// domain.cpp: does the host's SRV record lead here?
+void domain_start(int port, const std::string &map_address);  // looks once if that is a domain without a port
+void domain_tick();
+bool domain_cmd(const char *line);         // domain <name>; false = not ours
 void secure_tick();
 bool secure_cmd(const char *line);         // secure ...; false = not ours
 

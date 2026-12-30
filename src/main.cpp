@@ -145,6 +145,7 @@ static void server_cmd(const char *line, const char *by) {
     if (playtime_cmd(line)) return;  // playtime [<id or key>] | trust|untrust <id or key>
     if (money_cmd(line)) return;  // money [<id or key>] | money add|set <id or key> <amount>
     if (allowlist_cmd(line)) return;  // allow [<id or key> [name]] | disallow <id or key>
+    if (domain_cmd(line)) return;  // domain <name>
     if (secure_cmd(line)) return;  // secure | secure forget <key>
     if (recovery_cmd(line)) return;  // recovery ...
     if (device_cmd(line)) return;    // device ...
@@ -511,6 +512,7 @@ int main(int argc, char **argv) {
     log_line("jobs: admin commands from %s", g_cmd_file.c_str());
     plugins_start(opt.plugins == "off" ? "" : opt.plugins.empty() ? exe_dir() + "plugins" : opt.plugins);
     mapfeed_start(opt.bind.c_str());
+    domain_start(opt.port, mapfeed_address());
 
     uint64_t next_tick_ms = 0, next_stats_ms = now_ms() + 10000, next_resend_ms = 0, next_cmd_ms = 0, next_jobs_ms = 0;
     while (!g_quit_requested) {
@@ -589,6 +591,7 @@ int main(int argc, char **argv) {
             playtime_tick();
             groups_tick();
             mapfeed_tick();
+            domain_tick();
             props_tick();
             raycast_tick();
         }

@@ -53,6 +53,8 @@ bool mapfeed_set_address(const std::string &value) {
     return true;
 }
 
+const std::string &mapfeed_address() { return g_address; }
+
 // The site knows this server by a random token, so nobody else can send in its name. Kept, or every restart would be a new server.
 static bool token_load_or_make() {
     std::string path = g_layout_dir + OT_SLASH "_map_token.txt";

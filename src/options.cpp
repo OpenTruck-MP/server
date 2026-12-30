@@ -152,7 +152,7 @@ static void usage() {
            "  --zones-on-map: on = zones you make from now on are shown on that map too (default off, `zone map` changes one)\n"
            "  --public-map: on (default) shows this server and its players on opentruck.xyz/map, minimal only how many are on,\n"
            "                off nothing\n"
-           "  --map-address: the address to show there, like play.example.com:42870 (default off, nobody sees one)\n"
+           "  --map-address: the address to show there, like play.example.com:42870, or a domain with an SRV record (default off, nobody sees one)\n"
            "  --game: ats (default) or ets2; clients of the other game are refused\n"
            "  --cmd: the file that takes admin commands (default: server_cmd.txt next to the exe)\n"
            "  --api-stub <dir>: write the plugin IDE typings (opentruck.luau, opentruck.d.luau) there and exit\n",

@@ -341,6 +341,7 @@ const CMDS=[
 ['Players','playtime','List the 20 players who drove the most in the log',[]],
 ['Players','trust','A new player is no guest from now on (--guest-hours)',[['who','Player id or key','player']]],
 ['Players','untrust','Take that back',[['who','Player id or key','player']]],
+['Server','domain','Where do players land who only type your domain? Looks up its SRV record',[['name','Domain','text']]],
 ['Plugins','api','List the tokens outside tools have for the web API',[]],
 ['Plugins','api add','Make one. The token is in _api_tokens.txt',[['name','Name','text'],['r','read,chat,jobs,kick','text']]],
 ['Plugins','api remove','Take one away',[['name','Name','text']],1],
