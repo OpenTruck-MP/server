@@ -42,7 +42,7 @@ struct peer {
     std::unique_ptr<secure::joiner> joiner;
     uint8_t auth_hash[32];  // of the SECURE_AUTH that made it, to know a repeat
     std::vector<uint8_t> refusal;
-    bool confirmed = false;  // they sealed something, so they got our answer
+    bool confirmed = false;  // they know their player id, so they got our answer
     uint64_t last_ms = 0, last_answer_ms = 0;
 };
 std::unordered_map<uint64_t, peer> g_peers;  // by address
@@ -190,9 +190,9 @@ int secure_open(const sockaddr_in &from, uint8_t *packet, int len) {
     len = secure::open(sender.session, packet, len);
     if (!len) return 0;
     sender.last_ms = now_ms();
-    sender.confirmed = true;
     otp::header header;
     memcpy(&header, packet, sizeof header);
+    if (header.player) sender.confirmed = true;
     if (header.type != otp::SPLIT) return len;
     if (!sender.joiner) sender.joiner = std::make_unique<secure::joiner>();
     return sender.joiner->add(packet + otp::HEADER_SIZE, len - otp::HEADER_SIZE, packet);
