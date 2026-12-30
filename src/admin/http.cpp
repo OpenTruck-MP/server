@@ -254,6 +254,10 @@ bool http_start(const char *spec) {  // "ip:port", "port" or "off"
         return false;
     }
     g_http_listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+#ifndef _WIN32
+    int reuse = 1;  // or a quick restart fails for a minute (on Windows it would let two servers have the same port)
+    setsockopt(g_http_listener, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof reuse);
+#endif
     if (g_http_listener == INVALID_SOCKET || bind(g_http_listener, (sockaddr *)&addr, sizeof addr) || listen(g_http_listener, 16)) {
         printf("http: bind %s:%d failed (%d)\n", ip.c_str(), port, WSAGetLastError());
         if (g_http_listener != INVALID_SOCKET) closesocket(g_http_listener);
