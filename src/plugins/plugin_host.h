@@ -133,6 +133,10 @@ void plugins_each_handler(event_id event, const std::function<int(plugin &, lua_
 // One handler (by registry ref) with push()'s arguments, no results. false when it errored or the plugin is gone.
 bool plugins_call_ref(plugin &p, int ref, const std::function<int(lua_State *)> &push, const char *what);
 std::vector<plugin *> plugins_loaded();
+// Runs body on p's thread inside a protected call, with p's own budget and faults. body does its own lua_call.
+bool plugins_run(plugin &p, const char *what, const std::function<void(lua_State *)> &body);
+// The same for a call from another plugin that is running now: the caller's time, and an error goes to *err, not to p's faults.
+bool plugins_ask(plugin &p, plugin &caller, const std::function<void(lua_State *)> &body, std::string *err);
 bool over_budget(const plugin &p);  // the running call used up its time
 
 // ---- api.cpp ----
@@ -141,6 +145,7 @@ void build_api(plugin &p, api_doc *doc = nullptr);  // the Player class, the ope
 std::string clean_text(const char *in, size_t len);  // for SERVER_TEXT and refusal reasons
 void push_player(lua_State *L, const player_slot &slot);
 void push_player(lua_State *L, uint16_t id, uint32_t nonce, const std::string &name);  // also for players who left
+bool player_handle(lua_State *L, int idx, uint16_t *id, uint32_t *nonce, std::string *name);  // false = not a Player
 player_slot *player_arg(lua_State *L, int idx);  // a Player argument (error if it isn't one); null when they are gone
 std::string player_key_arg(lua_State *L, int idx);  // a Player argument's key, also when they just left; "" = none
 bool read_file(const std::string &path, std::string *out);
@@ -152,6 +157,11 @@ struct sub_fn {
     const char *type, *doc;
 };
 void add_table(lua_State *L, api_doc *doc, const char *name, const char *text, const sub_fn *fns, size_t count);
+
+// ---- api_bus.cpp: ot.plugins ----
+void build_bus_api(lua_State *L, api_doc *doc);
+void bus_release(const plugin &p);  // unloading: what it provides and listens to
+void bus_tick();                    // delivers events
 
 // ---- settings.cpp: ot.settings ----
 bool settings_load(plugin &p, bool *enabled, std::string *err);  // *enabled only changes when the host's file says so

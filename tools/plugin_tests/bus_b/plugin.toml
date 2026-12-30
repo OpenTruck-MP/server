@@ -1,0 +1,4 @@
+id = "bus_b"
+name = "Bus test b"
+version = "1"
+api = 1

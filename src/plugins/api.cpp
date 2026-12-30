@@ -178,6 +178,12 @@ void push_player(lua_State *L, const player_slot &slot) {
 void push_player(lua_State *L, uint16_t id, uint32_t nonce, const std::string &name) {
     (void)luabridge::push(L, lua_player{id, nonce, name});
 }
+bool player_handle(lua_State *L, int idx, uint16_t *id, uint32_t *nonce, std::string *name) {
+    auto handle = luabridge::Stack<const lua_player *>::get(L, idx);
+    if (!handle || !*handle) return false;
+    *id = (*handle)->id, *nonce = (*handle)->nonce, *name = (*handle)->name;
+    return true;
+}
 player_slot *player_arg(lua_State *L, int idx) {
     auto handle = luabridge::Stack<const lua_player *>::get(L, idx);
     if (!handle || !*handle) luaL_argerror(L, idx, "Player expected");
@@ -532,6 +538,7 @@ void build_api(plugin &p, api_doc *doc) {
     build_db_api(L, doc);
     build_money_api(L, doc);
     build_settings_api(L, p, doc);
+    build_bus_api(L, doc);
     lua_pushinteger(L, API_VERSION);
     lua_setfield(L, -2, "api");
     lua_newtable(L);

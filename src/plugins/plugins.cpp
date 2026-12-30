@@ -110,6 +110,7 @@ void unload(plugin &p, const std::string &why, bool run_on_unload) {
     contact_release(p);
     zones_release(p);
     store_release(p);
+    bus_release(p);
     for (auto &list : p.handlers) list.clear();
     p.commands.clear();
     p.timers.clear();
@@ -367,6 +368,7 @@ void plugins_tick() {
     flush_deferred();
     contact_tick();
     zones_tick();
+    bus_tick();
     store_tick();
     rebuild_bundles();  // after a fault unloaded one
     if (now - g_last_positions_ms >= 500) {  // onPositions at 2 Hz
@@ -410,6 +412,42 @@ bool plugin_host::plugins_call_ref(plugin &p, int ref, const std::function<int(l
     finish(p);
     flush_deferred();
     return ok;
+}
+static int run_body(lua_State *T) {  // a std::function at 1, inside lua_pcall
+    (*(const std::function<void(lua_State *)> *)lua_tolightuserdata(T, 1))(T);
+    return 0;
+}
+static void push_body(lua_State *T, const std::function<void(lua_State *)> &body) {
+    lua_settop(T, 0);
+    lua_pushcfunction(T, run_body, "call");
+    lua_pushlightuserdata(T, (void *)&body);
+}
+bool plugin_host::plugins_run(plugin &p, const char *what, const std::function<void(lua_State *)> &body) {
+    if (!p.L || p.unloading || p.unload_pending) return false;
+    push_body(p.T, body);
+    bool ok = call(p, 1, 0, what);
+    if (p.L) lua_settop(p.T, 0);
+    finish(p);
+    flush_deferred();
+    return ok;
+}
+bool plugin_host::plugins_ask(plugin &p, plugin &caller, const std::function<void(lua_State *)> &body, std::string *err) {
+    int64_t start = qpc();
+    p.budget_ms = caller.budget_ms;
+    p.deadline = caller.deadline;
+    g_depth++;
+    push_body(p.T, body);
+    int status = lua_pcall(p.T, 1, 0, 0);
+    g_depth--;
+    p.deadline = 0;
+    p.cpu_ms += (qpc() - start) * 1000.0 / g_qpf;
+    p.calls++;
+    if (status != LUA_OK) {
+        const char *message = lua_tostring(p.T, -1);
+        *err = message ? message : "(error object is not a string)";
+    }
+    lua_settop(p.T, 0);
+    return status == LUA_OK;
 }
 bool plugin_host::over_budget(const plugin_host::plugin &p) { return p.deadline && qpc() > p.deadline; }
 std::vector<plugin *> plugin_host::plugins_loaded() {
