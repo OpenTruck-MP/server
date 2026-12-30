@@ -93,13 +93,18 @@ R"P(<div class="top"><div><h1 id="title">opentruck server</h1><div class="mut" i
 <section class="tab" id="t-commands"><p class="mut">Every server command (the same lines server_cmd.txt takes). Output shows below and in the Console.</p>
 <div class="out mono" id="cmdout">No command run yet.</div><div id="cmdcards"></div></section>
 
-<section class="tab" id="t-moderation"><h2>Bans</h2>
+<section class="tab" id="t-moderation"><h2>Reports <span class="mut" id="repcount"></span></h2>
+<div class="wrap"><table><thead><tr><th>#</th><th>When</th><th>Player</th><th>What happened</th><th>From</th><th>Near</th><th></th></tr></thead><tbody id="rpl"></tbody></table></div>
+<label class="legend"><input type="checkbox" id="repall"> Show closed ones</label>
+<h2>Bans</h2>
 <div class="row" style="margin-bottom:8px"><select id="bk"><option value="ip">IP</option><option value="name">Name</option><option value="key">Key</option></select>
 <input id="bv" placeholder="1.2.3.4, player name or key id"><input id="bd" placeholder="Time: 12h, 7d, perm" size="16" title="30m, 12h, 7d, 2w or perm. Empty: 7 days for an IP, else permanent"><input id="br" placeholder="Reason (shown to the player)" size="32"><button class="d" id="bb">Ban</button></div>
 <div class="wrap"><table><thead><tr><th>#</th><th>IP</th><th>Name</th><th>Key</th><th>Reason</th><th>Since</th><th>Ends</th><th></th></tr></thead><tbody id="bl"></tbody></table></div>
 <h2>Chat mutes</h2><div class="wrap"><table><thead><tr><th>Name</th><th>Key / IP</th><th>Left</th><th></th></tr></thead><tbody id="ml"></tbody></table></div>
 <h2>Roles</h2><div class="wrap"><table><thead><tr><th>Role</th><th>Colour</th><th>Name colour</th><th>Players</th><th>May</th><th></th></tr></thead><tbody id="rl"></tbody></table></div>
-<h2>Players with roles</h2><div class="wrap"><table><thead><tr><th>Key</th><th>Role</th><th>Last name</th><th>Online</th><th></th></tr></thead><tbody id="rm"></tbody></table></div></section>
+<h2>Players with roles</h2><div class="wrap"><table><thead><tr><th>Key</th><th>Role</th><th>Last name</th><th>Online</th><th></th></tr></thead><tbody id="rm"></tbody></table></div>
+<h2>Mod log</h2><div class="row" style="margin-bottom:8px"><input id="modf" placeholder="Filter by player, key, action or who did it" style="flex:1"></div>
+<div class="wrap" style="max-height:480px"><table><thead><tr><th>When</th><th>What</th><th>Player</th><th>Key / IP</th><th>Details</th><th>By</th></tr></thead><tbody id="modl"></tbody></table></div></section>
 
 <section class="tab" id="t-world"><div class="cards" id="worldcards"></div>
 <h2>Jobs <span class="mut" id="jobcount"></span></h2><div class="wrap"><table><thead><tr><th>ID</th><th>Job</th><th>Hours</th><th>Urgency</th><th>Owner</th><th></th></tr></thead><tbody id="jl"></tbody></table></div>
@@ -116,7 +121,7 @@ R"P(const $=id=>document.getElementById(id);
 let tok='';try{tok=localStorage.getItem('ot_admin_token')||''}catch(e){}
 $('tok').value=tok;
 $('tok').onchange=()=>{tok=$('tok').value.trim();try{localStorage.setItem('ot_admin_token',tok)}catch(e){}tick(true)};
-const S={status:null,players:[],cities:[],props:[],bans:[],mutes:[],roles:{roles:[],members:[]},jobs:[],plugins:[],sessions:[],
+const S={status:null,players:[],cities:[],props:[],bans:[],mutes:[],reports:[],modlog:[],roles:{roles:[],members:[]},jobs:[],plugins:[],sessions:[],
  logSeq:0,chatSeq:0,prevNet:null,prevStates:{},rates:{},sel:null,tab:'overview',authed:false};
 async function api(path,params){
  const o={headers:{Authorization:'Bearer '+tok}};
@@ -172,7 +177,7 @@ function renderHeader(){const s=S.status;if(!s)return;
   chip('Server process',cpu,bytes(s.mem_bytes)+' RAM'),
   chip('Sync',s.state_hz+' Hz','remotes: '+(RMODE[s.remote_mode]||'?')+(s.ghost_plugin?' · ghosts: '+s.ghost_plugin:'')),
   chip('World',s.props+' props',s.jobs+' jobs · '+s.plugins_running+'/'+s.plugins+' plugins'));
- $('c-players').textContent=s.players;$('c-mod').textContent=s.bans+s.mutes?(s.bans+'·'+s.mutes):'';
+ $('c-players').textContent=s.players;$('c-mod').textContent=s.reports?s.reports+(s.reports===1?' report':' reports'):s.bans+s.mutes?(s.bans+'·'+s.mutes):'';
  $('c-plugins').textContent=s.plugins||''}
 async function tick(force){
  try{const[s,ps]=await Promise.all([api('/api/status'),api('/api/players')]);
@@ -320,6 +325,10 @@ const CMDS=[
 ['Chat','mute','Mute a player in chat',[['id','Player','player'],['min','Minutes (0 = until unmuted)','num',1]]],
 ['Chat','unmute','Let a muted player chat again',[['id','Player id, key or IP','player']]],
 ['Chat','mutes','List mutes in the log',[]],
+['Players','modlog','The newest kicks, bans, mutes and role changes, and who did them',[['find','Player, key, action or word (optional)','rest',1]]],
+['Chat','reports','List the reports players sent',[['all','Closed ones too','select:|all',1]]],
+['Chat','report','Show one report with what that player wrote in chat',[['n','Report #','num']]],
+['Chat','report close','Mark a report as done',[['n','Report #','num'],['note','Note for the mod log','rest',1]]],
 ['Roles','roles','List roles and the players that have them',[]],
 ['Roles','role define','Create or change a role and its colours',[['name','Role name','text'],['rgb','Role colour','color'],['name_rgb','Name colour (optional)','text',1]]],
 ['Roles','role delete','Delete a role (its players show as members)',[['name','Role','role']],1],
@@ -356,13 +365,28 @@ function datalists(){const mk=(id,opts)=>{let d=$(id);if(!d){d=el('datalist',{id
 )P",
 // ---- JS: moderation, world, plugins, sessions, start ----
 R"P(async function pollTab(){const t=S.tab;try{
- if(t==='moderation'){[S.bans,S.mutes,S.roles]=await Promise.all([api('/api/bans'),api('/api/mutes'),api('/api/roles')]);renderMod()}
+ if(t==='moderation'){[S.bans,S.mutes,S.roles,S.reports,S.modlog]=await Promise.all([api('/api/bans'),api('/api/mutes'),api('/api/roles'),api('/api/reports'),api('/api/modlog')]);renderReports();renderMod();renderModlog()}
  else if(t==='world'){[S.jobs,S.props]=await Promise.all([api('/api/jobs'),api('/api/props')]);renderWorld()}
  else if(t==='plugins'){S.plugins=await api('/api/plugins');renderPlugins()}
  else if(t==='sessions'){S.sessions=await api('/api/sessions');renderSessions()}
  else if(t==='overview'&&$('m-props').checked)S.props=await api('/api/props');
  else if(t==='commands'&&!S.cmdLists){S.cmdLists=1;[S.plugins,S.roles]=await Promise.all([api('/api/plugins'),api('/api/roles')])}
  datalists()}catch(e){}}
+const wide=(...k)=>el('td',{style:'white-space:normal;min-width:260px;overflow-wrap:anywhere'},...k);
+function renderReports(){const t=$('rpl'),all=$('repall').checked,open=S.reports.filter(r=>!r.closed).length,list=S.reports.filter(r=>all||!r.closed);t.replaceChildren();
+ $('repcount').textContent=S.reports.length?'('+open+' open)':'';if(!list.length)empty(t,7,all?'No reports. Players send them with /report <name> <reason>':'No open reports');
+ for(const r of list){const on=S.players.find(p=>(p.key||p.ip)===r.who),n='x'in r?nearest(r.x,r.z):null;
+  t.append(el('tr',null,tdn(r.id),tdn(when(r.when*1000)),td(el('b',null,r.name),' ',on?badge('online #'+on.id,'ok'):null,el('div',{class:'mut mono'},r.who)),
+   wide(r.reason,r.lines.map(l=>el('div',{class:'mut',style:'font-size:12px'},hhmm(l.t)+' '+r.name+': '+l.text)),r.closed?el('div',{class:'mut'},'Closed by '+r.closed_by+', '+when(r.closed*1000)+(r.note?': '+r.note:'')):null),
+   td(r.by,el('div',{class:'mut mono'},r.by_who)),td(n?n.city.name+' ('+n.km.toFixed(n.km<10?1:0)+' km)':'—'),
+   td(el('span',{class:'row'},r.closed?null:btn('Close',()=>{const c=prompt('Close report #'+r.id+'?\nNote for the mod log (optional):','');if(c!==null)run(('report close '+r.id+' '+c).trim())}),
+    btn('Ban',()=>{const d=prompt('Ban '+r.name+' ('+r.who+')?\nFor how long: 30m, 12h, 7d, 2w or perm','7d');if(d===null)return;const c=prompt('Reason (shown to the player, optional):','');
+     if(c!==null)act('/api/ban',on?{id:on.id,reason:c,duration:d.trim()}:{[r.who.includes('.')?'ip':'key']:r.who,reason:c,duration:d.trim()},'Ban')},'d')))))}}
+$('repall').onchange=renderReports;
+function renderModlog(){const t=$('modl'),f=$('modf').value.trim().toLowerCase();t.replaceChildren();
+ const list=S.modlog.filter(m=>!f||[m.action,m.name,m.who,m.details,m.by].join(' ').toLowerCase().includes(f));if(!list.length)empty(t,6,f?'Nothing matches':'Nothing yet');
+ for(const m of list)t.append(el('tr',null,tdn(when(m.when*1000)),td(m.action),td(m.name||'—'),td(el('span',{class:'mono'},m.who||'—')),wide(m.details),td(m.by)))}
+$('modf').oninput=renderModlog;
 function renderMod(){const bl=$('bl');bl.replaceChildren();if(!S.bans.length)empty(bl,8,'No bans');
  for(const b of S.bans)bl.append(el('tr',null,tdn(b.id),tdn((b.ip||'—')+(b.ip_until?' (until '+when(b.ip_until*1000)+')':'')),td(b.name||(b.who?b.who+' (not matched)':'—')),td(el('span',{class:'mono'},b.key||'—')),td(b.reason||''),tdn(when(b.when*1000)),tdn(b.until?when(b.until*1000):'never'),
   td(btn('Unban',()=>act('/api/unban',{ban:b.id},'Unban')))));

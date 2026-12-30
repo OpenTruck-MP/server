@@ -1,5 +1,6 @@
 // What the admin page shows as history (docs/04 "Admin"): the newest log lines, chat lines and sessions (joins and leaves),
 // kept in memory only, plus the server's packet counters. Single thread.
+#include <string.h>
 #include <time.h>
 #include <deque>
 
@@ -61,6 +62,27 @@ void activity_leave(const player_slot &player, uint8_t reason) {
             it->ip = ip_str(player.addr);
             return;
         }
+}
+std::vector<std::pair<long long, std::string>> activity_chat_lines(uint16_t from, const std::string &name, uint16_t reader, size_t count) {
+    std::vector<std::pair<long long, std::string>> out;
+    for (auto it = g_chat_lines.rbegin(); it != g_chat_lines.rend() && out.size() < count; ++it)
+        if (it->from == from && it->name == name && (it->kind == otp::CK_PLAYER || (it->kind == otp::CK_PRIVATE && it->to == reader)))
+            out.insert(out.begin(), {it->t, it->text});
+    return out;
+}
+bool activity_find_left(const std::string &query, long long secs, uint16_t *id, std::string *name, std::string *who) {
+    const session_entry *found = nullptr;
+    bool exact = false, two = false;
+    for (auto it = g_sessions.rbegin(); it != g_sessions.rend(); ++it) {
+        if (!it->left || unix_ms() - it->left > secs * 1000 || _strnicmp(it->name.c_str(), query.c_str(), query.size())) continue;
+        bool whole = it->name.size() == query.size();
+        const std::string &is = it->key.empty() ? it->ip : it->key;
+        if (found && exact == whole) two |= is != (found->key.empty() ? found->ip : found->key);
+        else if (!found || whole) found = &*it, exact = whole, two = false;
+    }
+    if (!found || two) return false;
+    *id = found->id, *name = found->name, *who = found->key.empty() ? found->ip : found->key;
+    return true;
 }
 uint64_t activity_log_seq() { return g_log_seq; }
 void activity_counts(uint32_t *joins, uint32_t *peak) {

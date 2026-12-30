@@ -205,7 +205,9 @@ bool admin_kick(uint16_t id, const std::string &reason_in, std::string *err) {
         *err = "no player " + std::to_string(id);
         return false;
     }
-    kick_player(*player, otp::RM_KICKED, clean_reason(reason_in));
+    std::string reason = clean_reason(reason_in);
+    mod_log("kick", player->name, player->key_id.empty() ? ip_str(player->addr) : player->key_id, reason);
+    kick_player(*player, otp::RM_KICKED, reason);
     return true;
 }
 // Ban a player by id (their key, and their IP for a day; without a key only the IP), or an IP, a name and/or a key directly.
@@ -263,6 +265,8 @@ const ban_entry *admin_ban(uint16_t id, std::string ip, std::string name, const 
     log_line("ban #%u: ip %s%s, name '%s', key %s, %s%s%s", ban.id, ip.empty() ? "-" : ip.c_str(),
              ip_until ? (" (" + ban_left(ip_until) + ")").c_str() : "", name.c_str(), key.empty() ? "-" : key.c_str(),
              ban_left(until).c_str(), reason.empty() ? "" : ", reason: ", reason.c_str());
+    mod_log("ban", who.empty() ? name : who, key.empty() ? ip : key,
+            "#" + std::to_string(ban.id) + ", " + (until ? "for " : "") + ban_left(until) + (reason.empty() ? "" : ", " + reason));
     for (auto &player : g_players)
         if (player.used && ((id ? player.id == id : !ip.empty() && ip_str(player.addr) == ip) ||
                             (!name.empty() && !_stricmp(name.c_str(), player.name.c_str())) ||
@@ -275,6 +279,8 @@ bool admin_unban(uint32_t id) {
         if (g_bans[i].id == id) {
             log_line("ban #%u lifted (ip %s, name '%s', key %s)", id, g_bans[i].ip.empty() ? "-" : g_bans[i].ip.c_str(),
                      g_bans[i].name.c_str(), g_bans[i].key.empty() ? "-" : g_bans[i].key.c_str());
+            mod_log("unban", g_bans[i].who.empty() ? g_bans[i].name : g_bans[i].who, g_bans[i].key.empty() ? g_bans[i].ip : g_bans[i].key,
+                    "#" + std::to_string(id));
             std::string ip = g_bans[i].ip, name = g_bans[i].name, key = g_bans[i].key;
             g_bans.erase(g_bans.begin() + i);
             bans_save();

@@ -105,6 +105,7 @@ static bool strike(player_slot &player, uint32_t key, const char *what, const ch
     log_line("player %u '%s' (%s): %s refused (%s), strike %zu of %d", player.id, player.name.c_str(), addr_str(player.addr), what,
              why, keys.size(), STRIKES_TO_KICK);
     if ((int)keys.size() < STRIKES_TO_KICK) return false;
+    mod_log("kick", player.name, player.key_id.empty() ? ip_str(player.addr) : player.key_id, "invalid vehicle data");
     kick_player(player, otp::RM_KICKED, "invalid vehicle data");
     return true;
 }

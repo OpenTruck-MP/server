@@ -339,6 +339,7 @@ void role_cmd(const char *line) {
         else g_roles.push_back(role);
         roles_save();
         log_line("role %s defined (%s)", role.name.c_str(), rgb_str(role.rgb).c_str());
+        mod_log("role", "", "", "defined " + role.name + " " + rgb_str(role.rgb));
         for (auto &player : g_players)
             if (player.used && !_stricmp(role_of(player), role.name.c_str())) broadcast_role(player);
         return;
@@ -349,6 +350,7 @@ void role_cmd(const char *line) {
                 g_roles.erase(g_roles.begin() + i);
                 g_grants.erase(lower(words[2]));  // a new role with this name starts without any
                 roles_save();
+                mod_log("role", "", "", std::string("deleted ") + words[2]);
                 log_line("role %s deleted (its players show as members until it is defined again)", words[2]);
                 for (auto &player : g_players)
                     if (player.used) broadcast_role(player);
@@ -380,6 +382,7 @@ void role_cmd(const char *line) {
             if (found->second.empty()) g_grants.erase(found);
         }
         roles_save();
+        mod_log("role", "", "", std::string(who) + (allow ? " may " : " lost ") + grant);
         std::string still = allow ? "" : granted_by(g_grants, role, grant);
         if (!allow && still.empty()) still = granted_by(g_synced_grants, role, grant);
         log_line("role %s: %s %s%s", who, allow ? "may" : "lost", grant.c_str(), still.empty() ? "" : (", but still has it from " + still).c_str());
@@ -402,6 +405,7 @@ void role_cmd(const char *line) {
             note = player->name;
         }
         if (!_stricmp(words[3], "none") || !_stricmp(words[3], "member")) {
+            if (g_members.count(key)) mod_log("role", note.empty() ? g_members[key].note : note, key, "lost " + g_members[key].role);
             g_members.erase(key);
             log_line("player key %s: role removed%s", key.c_str(),
                      g_synced_members.count(key) ? " here, but the synced list still gives one" : "");
@@ -419,6 +423,7 @@ void role_cmd(const char *line) {
             auto existing = g_members.find(key);
             if (member.note.empty() && existing != g_members.end()) member.note = existing->second.note;
             g_members[key] = member;
+            mod_log("role", member.note, key, "is " + role->name);
             log_line("player key %s%s%s: role %s", key.c_str(), member.note.empty() ? "" : " ", member.note.c_str(),
                      role->name.c_str());
         }

@@ -1,5 +1,6 @@
 // Text chat (docs/04 "Chat"): CHAT_SEND from players, CHAT_MSG to them, the built-in /commands, mutes and the console's
-// `say`. Every player line goes through chat_from_player, which is where plugins hook in (plugins_chat, plugins_command).
+// `say`. Every player line goes through chat_from_player, which is where plugins hook in (plugins_chat, plugins_command), and
+// then the host's word list (chat_filter.cpp).
 // Single thread.
 #include <stdio.h>
 #include <stdlib.h>
@@ -42,7 +43,7 @@ static uint32_t g_next_mid = 1;
 // ---- text ----
 // Valid UTF-8 only, no control characters (C0, DEL, C1), no bidi overrides/isolates or other invisible formatting that
 // could spoof a line; tabs become spaces; trimmed; at most MAX_CHAT bytes (cut at a character boundary).
-static std::string sanitize(const std::string &in) {
+std::string chat_clean(const std::string &in) {
     std::string out;
     size_t i = 0, n = in.size();
     while (i < n) {
@@ -105,10 +106,10 @@ static void send_line(const player_slot *to_one, uint16_t about, uint8_t kind, u
 }
 
 void chat_system(const player_slot &to, const std::string &text) {
-    send_line(&to, 0, otp::CK_SYSTEM, 0, "", "", 0xffffff, otp::NAME_RGB_DEFAULT, sanitize(text));
+    send_line(&to, 0, otp::CK_SYSTEM, 0, "", "", 0xffffff, otp::NAME_RGB_DEFAULT, chat_clean(text));
 }
 void chat_server(const std::string &text) {
-    std::string line = sanitize(text);
+    std::string line = chat_clean(text);
     if (line.empty()) return;
     log_line("chat: [server] %s", line.c_str());
     send_line(nullptr, 0, otp::CK_SERVER, 0, "", "", 0xffffff, otp::NAME_RGB_DEFAULT, line);
@@ -195,7 +196,7 @@ std::vector<mute_info> chat_mutes() {
 bool chat_muted(const player_slot &player) { return find_mute(player) != nullptr; }
 
 // ---- players by id or name ----
-static player_slot *find_by_name(const std::string &query) {
+player_slot *chat_find_player(const std::string &query) {
     char *end = nullptr;
     unsigned long id = strtoul(query.c_str(), &end, 10);
     if (end && !*end && id && id <= 0xffff)
@@ -213,7 +214,8 @@ static player_slot *find_by_name(const std::string &query) {
 // ---- built-in commands ----
 static bool builtin_command(player_slot &sender, const std::string &cmd, const std::string &args) {
     if (cmd == "help" || cmd == "?") {
-        chat_system(sender, "Commands: /msg <player> <text> (also /w, /pm), /list, /help");
+        chat_system(sender, "Commands: /msg <player> <text> (also /w, /pm), /report <player> <reason>, /list, /help");
+        if (player_can(sender, "server.reports")) chat_system(sender, "For your role: /reports, /reports close <number> [note]");
         std::string more = plugins_command_help();
         if (!more.empty()) chat_system(sender, "Server commands: " + more);
         return true;
@@ -238,9 +240,14 @@ static bool builtin_command(player_slot &sender, const std::string &cmd, const s
         chat_system(sender, head + line);
         return true;
     }
+    if (cmd == "report") {
+        report_from_player(sender, args);
+        return true;
+    }
+    if (cmd == "reports") return reports_from_player(sender, args);
     if (cmd == "msg" || cmd == "w" || cmd == "pm" || cmd == "tell") {
         size_t space = args.find(' ');
-        std::string who = args.substr(0, space), text = space == std::string::npos ? "" : sanitize(args.substr(space + 1));
+        std::string who = args.substr(0, space), text = space == std::string::npos ? "" : chat_clean(args.substr(space + 1));
         if (who.empty() || text.empty()) {
             chat_system(sender, "Usage: /msg <player name or id> <text>");
             return true;
@@ -249,11 +256,12 @@ static bool builtin_command(player_slot &sender, const std::string &cmd, const s
             chat_system(sender, "You are muted " + mute_left(*mute) + ".");
             return true;
         }
-        player_slot *target = find_by_name(who);
+        player_slot *target = chat_find_player(who);
         if (!target) {
             chat_system(sender, "No player '" + who + "' (or more than one matches). /list shows who is online.");
             return true;
         }
+        if (!chat_filter(sender, &text)) return true;
         log_line("chat: [%u] %s -> [%u] %s: %s", sender.id, sender.name.c_str(), target->id, target->name.c_str(), text.c_str());
         send_from(sender, target, otp::CK_PRIVATE, target->id, text);
         if (target != &sender) send_from(sender, &sender, otp::CK_PRIVATE, target->id, text);
@@ -264,12 +272,12 @@ static bool builtin_command(player_slot &sender, const std::string &cmd, const s
 
 // ---- player lines ----
 void chat_from_player(player_slot &sender, std::string text) {
-    text = sanitize(text);
+    text = chat_clean(text);
     if (text.empty()) return;
     if (text[0] == '/') {
         size_t space = text.find(' ');
         std::string cmd = text.substr(1, space == std::string::npos ? std::string::npos : space - 1), args;
-        if (space != std::string::npos) args = sanitize(text.substr(space + 1));
+        if (space != std::string::npos) args = chat_clean(text.substr(space + 1));
         for (auto &c : cmd) c = (char)tolower((uint8_t)c);
         if (g_verbose) log_line("chat: [%u] %s command /%s %s", sender.id, sender.name.c_str(), cmd.c_str(), args.c_str());
         if (cmd.empty()) return;
@@ -286,8 +294,8 @@ void chat_from_player(player_slot &sender, std::string text) {
         if (g_verbose) log_line("chat: [%u] %s: (dropped by a plugin) %s", sender.id, sender.name.c_str(), text.c_str());
         return;
     }
-    text = sanitize(text);  // a plugin may have rewritten it
-    if (text.empty()) return;
+    text = chat_clean(text);  // a plugin may have rewritten it
+    if (text.empty() || !chat_filter(sender, &text)) return;
     log_line("chat: [%u] %s: %s", sender.id, sender.name.c_str(), text.c_str());
     send_from(sender, nullptr, otp::CK_PLAYER, 0, text);
 }
@@ -342,6 +350,7 @@ bool chat_cmd(const char *line) {
             for (size_t i = 0; i < g_mutes.size(); i++)
                 if (who == (g_mutes[i].key.empty() ? g_mutes[i].ip : g_mutes[i].key)) {
                     log_line("chat: unmuted %s (%s)", g_mutes[i].name.c_str(), who);
+                    mod_log("unmute", g_mutes[i].name, who, "");
                     g_mutes.erase(g_mutes.begin() + i);
                     mutes_save();
                     for (auto &player : g_players)
@@ -365,6 +374,7 @@ bool chat_cmd(const char *line) {
             log_line("chat: unmuted %s (%zu entries)", player->name.c_str(), before - g_mutes.size());
             if (before != g_mutes.size()) {
                 mutes_save();
+                mod_log("unmute", player->name, player->key_id.empty() ? ip_str(player->addr) : player->key_id, "");
                 chat_system(*player, "You can chat again.");
             }
             return true;
@@ -377,6 +387,7 @@ bool chat_cmd(const char *line) {
         mutes_save();
         log_line("chat: muted %s (%s) %s", player->name.c_str(), mute.key.empty() ? mute.ip.c_str() : mute.key.c_str(),
                  minutes ? (std::to_string(minutes) + " min").c_str() : "until unmute");
+        mod_log("mute", player->name, mute.key.empty() ? mute.ip : mute.key, minutes ? std::to_string(minutes) + " min" : "until unmute");
         chat_system(*player, "An admin muted you " + mute_left(mute) + ".");
         return true;
     }

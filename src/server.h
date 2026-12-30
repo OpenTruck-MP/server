@@ -280,6 +280,28 @@ const ban_entry *admin_ban(uint16_t id, std::string ip, std::string name, const 
 bool admin_unban(uint32_t id);
 int admin_update(const std::string &target, const std::string &build, std::string *err);
 
+// ---- admin/modlog.cpp: who did what to whom (docs/04 "Admin") ----
+struct mod_actor {  // while it lives, mod_log says `who` did it; else "server"
+    explicit mod_actor(const std::string &who);
+    ~mod_actor();
+    mod_actor(const mod_actor &) = delete;
+    std::string before;
+};
+// action: "kick", "ban"... name: the player's, "" = not about one. who: their key, or IP without one.
+void mod_log(const char *action, const std::string &name, const std::string &who, const std::string &details);
+void modlog_load();
+bool modlog_cmd(const char *line);        // modlog [text]; false = not ours
+std::string modlog_json();                // [{when, by, action, name, who, details}], newest first
+std::string when_str(long long when);     // "2026-12-29 14:03", local time
+
+// ---- admin/reports.cpp: /report (docs/04 "Reports") ----
+void reports_load();
+void report_from_player(player_slot &sender, const std::string &args);
+bool reports_from_player(player_slot &sender, const std::string &args);  // /reports; false = their role may not
+bool reports_cmd(const char *line, const std::string &by);               // reports | report ...; false = not ours
+int reports_open();
+std::string reports_json();
+
 // ---- info.cpp: INFO, for the server list ----
 bool info_set_description(const char *text);  // --description; false = too long or more than a line
 bool info_set_mode(const char *name);         // --mode; false = unknown
@@ -336,6 +358,12 @@ void chat_system(const player_slot &to, const std::string &text);  // a CK_SYSTE
 void chat_server(const std::string &text);                          // a CK_SERVER line to everyone (host announcement)
 void chat_tick();                                                   // 100 ms tick: second copies of recent lines
 void chat_player_left(const player_slot &gone);
+std::string chat_clean(const std::string &text);         // valid UTF-8 without control characters, trimmed, <= MAX_CHAT bytes
+player_slot *chat_find_player(const std::string &query);  // an id, a name or the start of one; null = nobody, or more than one
+// chat_filter.cpp: <layouts>\_chat_filter.txt. false = don't send it (they are told); may put stars in *text.
+void chat_filter_load();
+void chat_filter_tick();
+bool chat_filter(const player_slot &sender, std::string *text);
 bool chat_cmd(const char *line);  // server_cmd.txt: say <text> | mute <id> [minutes] | unmute <id, key or ip> | mutes; false = not ours
 struct mute_info {
     std::string name, who;  // who: the key id, or the IP when the player had no key
@@ -373,6 +401,10 @@ uint64_t activity_log_seq();  // the newest log line's number
 std::string activity_log_json(uint64_t after);  // [{seq, t, text}] newer than `after`
 std::string activity_chat_json(uint64_t after);
 std::string activity_sessions_json();
+// what `from` wrote that `reader` could see too, the newest `count`, oldest first: unix ms, text
+std::vector<std::pair<long long, std::string>> activity_chat_lines(uint16_t from, const std::string &name, uint16_t reader, size_t count);
+// someone who left in the last `secs`, by name or the start of it; false = nobody, or two different players. who: key or IP
+bool activity_find_left(const std::string &query, long long secs, uint16_t *id, std::string *name, std::string *who);
 void activity_counts(uint32_t *joins, uint32_t *peak);  // since start
 
 // ---- plugins/plugins.cpp: server Luau plugins (Plugins-Plan.md, docs/18) ----

@@ -3,6 +3,7 @@
 //   GET  /api/players   [{id, name, ip, port, online_s, state, x, y, z, speed_ms, paused, trailer, state_age_s, key, role,
 //                         q, vel, rpm, drive, trailer_pos, traffic, ghost, muted, heard_s, states, relayed, colours}]
 //   GET  /api/bans | /api/mutes | /api/jobs | /api/plugins | /api/props | /api/roles | /api/sessions | /api/cities
+//   GET  /api/modlog | /api/reports   newest first (modlog.cpp, reports.cpp)
 //   GET  /api/log?after=<seq> | /api/chat?after=<seq>   lines newer than seq
 //   POST /api/kick     id, reason
 //   POST /api/ban      id | ip | name | key, reason, duration (30m 12h 7d 2w perm)   (id: their key, and their IP for a day)
@@ -69,6 +70,7 @@ static std::string status_json() {
            ",\"props_saved\":" + json_int((long long)saved_props) + ",\"props_plugin\":" + json_int((long long)plugin_props) +
            ",\"props_attached\":" + json_int((long long)attached_props) + ",\"jobs\":" + json_int((long long)g_jobs.size()) +
            ",\"bans\":" + json_int((long long)g_bans.size()) + ",\"mutes\":" + json_int((long long)chat_mutes().size()) +
+           ",\"reports\":" + json_int(reports_open()) +
            ",\"plugins\":" + json_int((long long)plugin_count) + ",\"plugins_running\":" + json_int((long long)plugins_running) +
            ",\"companies\":" + json_int((long long)g_company_points.size()) + ",\"log_seq\":" + json_int((long long)activity_log_seq()) +
            ",\"http_conns\":" + json_int((long long)g_http_conns.size()) + "}";
@@ -188,7 +190,7 @@ bool api_handle(bool get, bool post, const std::string &path, std::map<std::stri
     };
     static const char *const get_routes[] = {"/api/status", "/api/players", "/api/bans",  "/api/mutes", "/api/jobs",
                                              "/api/plugins", "/api/props",  "/api/roles", "/api/sessions", "/api/cities",
-                                             "/api/log",    "/api/chat"};
+                                             "/api/log",    "/api/chat",   "/api/modlog", "/api/reports"};
     static const char *const post_routes[] = {"/api/kick", "/api/ban", "/api/unban", "/api/update", "/api/cmd"};
     bool is_get = false, is_post = false;
     for (auto route : get_routes) is_get = is_get || path == route;
@@ -217,8 +219,11 @@ bool api_handle(bool get, bool post, const std::string &path, std::map<std::stri
     if (path == "/api/roles") return ok(roles_json());
     if (path == "/api/sessions") return ok(activity_sessions_json());
     if (path == "/api/cities") return ok(cities_json());
+    if (path == "/api/modlog") return ok(modlog_json());
+    if (path == "/api/reports") return ok(reports_json());
     if (path == "/api/log") return ok(activity_log_json(strtoull(params["after"].c_str(), nullptr, 10)));
     if (path == "/api/chat") return ok(activity_chat_json(strtoull(params["after"].c_str(), nullptr, 10)));
+    mod_actor acting("admin page");
     if (path == "/api/kick") {
         unsigned long id = number_param("id");
         if (!id || id > 0xffff) return fail(400, "id: player id required");

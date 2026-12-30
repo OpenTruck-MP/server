@@ -108,6 +108,7 @@ struct lua_player {
 
     int kick(lua_State *L) {  // p:kick([reason]) -> bool
         std::string reason = luaL_optstring(L, 2, ""), err;
+        mod_actor acting("plugin " + plugin_of(L)->id);
         lua_pushboolean(L, live() && admin_kick(id, reason, &err));
         return 1;
     }
@@ -117,6 +118,7 @@ struct lua_player {
         if (!lua_isnoneornil(L, 3) && !(hours > 0 && hours <= 87600)) luaL_error(L, "ban: hours must be above 0, up to 87600");
         long long secs = hours > 0 ? (long long)(hours * 3600) : BAN_DEFAULT;
         if (hours > 0 && secs < 1) secs = 1;
+        mod_actor acting("plugin " + plugin_of(L)->id);
         lua_pushboolean(L, live() && admin_ban(id, "", "", reason, &err, "", secs) != nullptr);
         return 1;
     }

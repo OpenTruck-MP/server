@@ -122,7 +122,7 @@ static void expire_removed_sessions() {
 
 static const std::string AUTOSAVE_SET;  // layout_write filter: props saved to the autosave (not a plugin's own layout)
 static std::string g_cmd_file;
-static void server_cmd(const char *line) {
+static void server_cmd(const char *line, const char *by) {
     if (!strncmp(line, "hz", 2) && (line[2] == 0 || line[2] == ' ')) {  // hz [n]: the STATE rate clients send at, live
         int hz = line[2] ? atoi(line + 3) : 0;
         if (hz >= 1 && hz <= otp::MAX_STATE_HZ && hz != g_state_hz) {
@@ -140,6 +140,8 @@ static void server_cmd(const char *line) {
         plugins_cmd(line);
         return;
     }
+    if (modlog_cmd(line)) return;  // modlog [text]
+    if (reports_cmd(line, by)) return;  // reports [all] | report <number> | report close <number> [note]
     if (chat_cmd(line)) return;  // say <text> | mute <id> [minutes] | unmute <id, key or ip> | mutes
     if (money_cmd(line)) return;  // money [<id or key>] | money add|set <id or key> <amount>
     if (allowlist_cmd(line)) return;  // allow [<id or key> [name]] | disallow <id or key>
@@ -251,15 +253,16 @@ static void server_cmd(const char *line) {
         log_line("time runs at rate %.2f (a day takes %.1f real hours); --rate keeps it across restarts", rate, 24.0 / rate);
     } else {
         log_line("cmd: unknown '%s' (job post|remove|list, time HH:MM, rate [n], kick, ban, unban, bans, allow [<id|key> [name]], disallow <id|key>, players, plugin list|reload|unload, update [all|<id|name>] "
-                 "[build], say <text>, mute <id> [min], unmute <id|key|ip>, mutes, weather, roles, role, hz)",
+                 "[build], say <text>, mute <id> [min], unmute <id|key|ip>, mutes, modlog [text], reports [all], report <n>, report close <n> [note], weather, roles, role, hz)",
                  line);
     }
 }
 void server_cmd_run(const char *line) {
     log_line("cmd (admin page): %s", line);
-    server_cmd(line);
+    server_cmd(line, "admin page");
 }
 static void poll_server_cmds() {
+    mod_actor acting("console");
     std::string taken = g_cmd_file + ".taken";
     DeleteFileA(taken.c_str());
     if (!MoveFileA(g_cmd_file.c_str(), taken.c_str())) return;
@@ -270,7 +273,7 @@ static void poll_server_cmds() {
         line[strcspn(line, "\r\n")] = 0;
         if (!line[0] || line[0] == '#') continue;
         log_line("cmd: %s", line);
-        server_cmd(line);
+        server_cmd(line, "console");
     }
     fclose(in);
 }
@@ -664,6 +667,9 @@ int main(int argc, char **argv) {
     prop_models_load();
     if (password_on()) log_line("password: on, only opentruck clients that know passwords can join");
     mutes_load();
+    modlog_load();
+    reports_load();
+    chat_filter_load();
     g_start_ms = now_ms();
     token_load(admin_token);
     if (!http_start(http_spec)) return 1;
@@ -741,6 +747,7 @@ int main(int argc, char **argv) {
             roles_tick();
             allowlist_tick();
             prop_models_tick();
+            chat_filter_tick();
             password_tick();
             traffic_pick_owner();
             traffic_auto_tick();

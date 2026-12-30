@@ -124,8 +124,11 @@ bool allowlist_cmd(const char *line) {
     }
     if (add) {
         g_allowed[key] = name;
+        mod_log("allow", name, key, "");
         log_line("allowlist: added %s %s%s", key.c_str(), name.c_str(), g_allowlist_on ? "" : " (the list is off, start with --allowlist on)");
-    } else if (g_allowed.erase(key)) {
+    } else if (g_allowed.count(key)) {
+        mod_log("disallow", g_allowed[key], key, "");
+        g_allowed.erase(key);
         log_line("allowlist: removed %s", key.c_str());
     } else {
         log_line("cmd: %s isn't on the allowlist", key.c_str());
