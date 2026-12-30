@@ -85,6 +85,7 @@ python tools/password_test.py
 python tools/secure_test.py
 python tools/recovery_test.py
 python tools/device_test.py
+python tools/trailers_test.py
 python tools/flood_test.py
 python tools/ping_test.py
 python tools/near_test.py

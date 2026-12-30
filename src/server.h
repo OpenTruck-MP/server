@@ -25,6 +25,7 @@ struct passed_state {  // what of a STATE other players see (parked.cpp)
     otp::state_body state;
     otp::trailer_pose trailer;
     otp::state_extras extras;
+    otp::trailer_pose more[otp::MAX_MORE_TRAILERS];
 };
 struct player_slot {
     bool used = false;
@@ -34,7 +35,7 @@ struct player_slot {
     std::string name;
     uint64_t last_receive_ms = 0, last_keepalive_ms = 0;
     uint64_t states_received = 0, packets_relayed = 0;
-    accessory_cache accessories[2];
+    accessory_cache accessories[otp::ACC_KINDS];
     std::string truck_model, trailer_type, cargo;  // from those: "peterbilt.389", "box", "apples" (vehicle_info.cpp). The trailer's stay when it's uncoupled
     uint64_t joined_ms = 0, last_state_ms = 0;  // for the admin page
     bool have_state = false;
@@ -318,6 +319,8 @@ std::vector<std::pair<double, const company_point *>> companies_nearest(double x
 // ---- validate.cpp: what reaches other players' games (docs/04 "Input validation") ----
 void vehicle_info_update(player_slot &player, int kind);  // vehicle_info.cpp: after a part of the set was cached, 0 truck, 1 trailer
 std::string truck_name(const std::string &model);        // "peterbilt.389" -> "Peterbilt 389"
+// The trailers behind the first one in a STATE: how many (0 = none), or -1 = the packet is broken.
+int more_trailers(const uint8_t *body, int body_len, otp::trailer_pose out[otp::MAX_MORE_TRAILERS]);
 void on_accessories(player_slot &sender, uint8_t *packet, int len);  // check, rate limit, cache and relay (or strike)
 bool traffic_create_ok(player_slot &sender, const uint8_t *body, int body_len);  // false = refused (a strike; may kick)
 void validate_player_left(uint16_t id);

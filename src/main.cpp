@@ -380,7 +380,8 @@ void on_packet(const sockaddr_in &from, uint8_t *packet, int len) {
         sender->states_received++;
         otp::state_body state;
         memcpy(&state, body, sizeof state);
-        if (!state_finite(state, body)) return;  // never hand broken numbers to the other games
+        otp::trailer_pose more[otp::MAX_MORE_TRAILERS];
+        if (!state_finite(state, body) || more_trailers(body, body_len, more) < 0) return;  // never hand broken numbers to the other games
         if (isfinite(state.pos[0]) && isfinite(state.pos[1]) && isfinite(state.pos[2]) && isfinite(state.speed)) {
             memcpy(sender->pos, state.pos, sizeof sender->pos);
             sender->speed = state.speed;

@@ -95,6 +95,7 @@ void validate_player_left(uint16_t id) {
     g_strikes.erase(id);
 }
 
+static const char *kind_name(int kind) { return kind == 0 ? "truck" : kind == 1 ? "trailer" : kind == 2 ? "second trailer" : "third trailer"; }
 // A refused packet: log it, count a strike once per `key` (a set's hash, a create's content), kick at STRIKES_TO_KICK.
 // Returns true when the player was kicked (the slot is gone).
 static bool strike(player_slot &player, uint32_t key, const char *what, const char *why) {
@@ -131,25 +132,25 @@ void on_accessories(player_slot &sender, uint8_t *packet, int len) {
     if (body_len >= (int)sizeof head) memcpy(&head, body, sizeof head);
     if (why) {
         char what[96];
-        snprintf(what, sizeof what, "%s accessories %08x part %u/%u%s", head.kind == 1 ? "trailer" : "truck", head.hash, head.part,
+        snprintf(what, sizeof what, "%s accessories %08x part %u/%u%s", kind_name(head.kind), head.hash, head.part,
                  head.parts, bad_entry >= 0 ? " entry" : "");
         if (bad_entry >= 0) snprintf(what + strlen(what), sizeof what - strlen(what), " %d", bad_entry);
         // a set that never completes shows the default truck everywhere; drop what we cached of it so joiners don't get half
-        if (head.kind <= 1 && sender.accessories[head.kind].hash == head.hash) sender.accessories[head.kind] = accessory_cache{};
+        if (head.kind < otp::ACC_KINDS && sender.accessories[head.kind].hash == head.hash) sender.accessories[head.kind] = accessory_cache{};
         strike(sender, otp::fnv1a(&head.kind, 1, head.hash), what, why);
         return;
     }
     accessory_cache &cache = sender.accessories[head.kind];
     if (cache.hash != head.hash || cache.parts.size() != head.parts) {
         if (cache.hash != head.hash)
-            log_line("player %u: %s accessories hash %08x (%u parts)", sender.id, head.kind ? "trailer" : "truck", head.hash,
+            log_line("player %u: %s accessories hash %08x (%u parts)", sender.id, kind_name(head.kind), head.hash,
                      head.parts);
         cache.hash = head.hash;
         cache.parts.assign(head.parts, {});
     }
     relay(sender, packet, len);  // rewrites header.player, so the cached copy is ready to replay
     cache.parts[head.part].assign(packet, packet + len);
-    vehicle_info_update(sender, head.kind);
+    if (head.kind <= 1) vehicle_info_update(sender, head.kind);
 }
 
 bool traffic_create_ok(player_slot &sender, const uint8_t *body, int body_len) {

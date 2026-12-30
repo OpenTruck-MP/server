@@ -3,6 +3,7 @@
 // their dot on the map moves. Without that, twice the players would be four times the traffic. Clients send as before, plugins and the admin page still get it all.
 // Single thread.
 #include <math.h>
+#include <stddef.h>
 #include <string.h>
 
 #include "server.h"
@@ -32,7 +33,27 @@ static bool changed(const passed_state &a, const passed_state &b) {
     if (a.state.flags != s.flags || a.state.acc_hash != s.acc_hash || moved(a.state.pos, s.pos) || turned(a.state.q, s.q)) return true;
     if (fabsf(a.state.steer - s.steer) > 0.02f || fabsf(a.state.rpm - s.rpm) > 100) return true;
     if (memcmp(&a.extras, &b.extras, sizeof a.extras)) return true;
+    for (int i = 0; i < otp::MAX_MORE_TRAILERS; i++)
+        if (moved(a.more[i].pos, b.more[i].pos) || (b.more[i].q[0] || b.more[i].q[1] || b.more[i].q[2] || b.more[i].q[3] ? turned(a.more[i].q, b.more[i].q) : false)) return true;
     return (s.flags & otp::SF_TRAILER) && (moved(a.trailer.pos, b.trailer.pos) || turned(a.trailer.q, b.trailer.q));
+}
+
+int more_trailers(const uint8_t *body, int body_len, otp::trailer_pose out[otp::MAX_MORE_TRAILERS]) {
+    uint8_t flags = body[offsetof(otp::state_body, flags)];
+    if (!(flags & otp::SF_MORE_TRAILERS)) return 0;
+    int at = sizeof(otp::state_body) + sizeof(otp::trailer_pose) + (flags & otp::SF_EXTRAS ? sizeof(otp::state_extras) : 0) +
+             (flags & otp::SF_DRIVE ? sizeof(otp::state_drive) : 0);
+    if (!(flags & otp::SF_TRAILER) || body_len <= at) return -1;
+    int count = body[at++];
+    if (!count || count > otp::MAX_MORE_TRAILERS || body_len < at + count * (int)sizeof *out) return -1;
+    memcpy(out, body + at, count * sizeof *out);
+    for (int i = 0; i < count; i++) {
+        for (double v : out[i].pos)
+            if (!isfinite(v)) return -1;
+        for (float v : out[i].q)
+            if (!isfinite(v)) return -1;
+    }
+    return count;
 }
 
 static bool in_sight(const player_slot &sender, const player_slot &other) {
@@ -53,6 +74,7 @@ void relay_state(player_slot &sender, uint8_t *packet, int len) {
         at += sizeof now_is.trailer;
     }
     if ((now_is.state.flags & otp::SF_EXTRAS) && body_len >= at + (int)sizeof now_is.extras) memcpy(&now_is.extras, body + at, sizeof now_is.extras);
+    more_trailers(body, body_len, now_is.more);
 
     uint64_t now = now_ms();
     if (!g_slow_parked || !sender.have_passed || changed(sender.passed, now_is)) sender.changed_ms = now;
