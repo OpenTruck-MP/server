@@ -22,6 +22,8 @@ local function bad(): string  -- one letter per zone that was made anyway
             f = { shape = { circle = { x = 0, z = 0, r = 5 } }, effects = { ghots = true } },
             g = { shape = { circle = { x = 0, z = 0, r = 5 } }, effects = { ghost = 1 } },
             h = { shape = { polygon = { { x = 0, z = 0 }, { x = 9e6, z = 0 }, { x = 9, z = 9e6 } } } }, -- too big
+            i = { shape = { circle = { x = 0, z = 0, r = 5 } }, effects = { speedLimit = 19 } },
+            j = { shape = { circle = { x = 0, z = 0, r = 5 } }, effects = { speedLimit = true } },
         } :: any
     do
         spec.id = "bad"
@@ -89,6 +91,16 @@ end)
 ot.onCommand("round", function()
     ot.log("round", (pcall(ot.zones.update, "yard", { shape = { circle = {} }, effects = {} } :: any)), (ot.zones.get("yard") :: any).effects.ghost)
     ot.log("round", ot.zones.update("yard", { shape = { circle = { x = 2075, z = 75, r = 5 } } }))
+end)
+
+ot.onCommand("slow", function()
+    ot.zones.create({ id = "road", shape = { circle = { x = 7000, z = 0, r = 100 } }, effects = { speedLimit = 60 } })
+    ot.zones.create({ id = "works", shape = { circle = { x = 7000, z = 0, r = 10 } }, effects = { speedLimit = 29.6, ghost = true } })
+    ot.log("slow", (ot.zones.get("works") :: any).effects.speedLimit, (ot.zones.get("gate") :: any).effects.speedLimit)
+end)
+
+ot.onCommand("fast", function()
+    ot.log("fast", ot.zones.update("road", { effects = {} }))
 end)
 
 ot.onCommand("who", function(p)

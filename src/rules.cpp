@@ -27,6 +27,8 @@ static rule g_rules[] = {
 static bool g_rules_ever;     // there was one at some point: keep sending RULES, also an empty list
 static bool g_rules_changed;  // send it with the next tick, and once more with the one after
 static bool g_rules_repeat;
+static std::map<uint32_t, int> g_zone_limits;    // RULE_ZONE_LIMIT, by session nonce
+static std::map<uint32_t, int> g_limit_repeats;  // these get it once more
 
 static rule *find(const std::string &name) {
     for (auto &r : g_rules)
@@ -142,20 +144,43 @@ std::string rules_json() {  // for the admin page: name -> what it is, as text
 
 void send_rules_maybe(const sockaddr_in &to) {  // on join, on change and every 5 s, never before there was one
     if (!g_rules_ever) return;
-    uint8_t body[1 + sizeof g_rules / sizeof *g_rules * sizeof(otp::rule_entry)];
+    uint8_t body[1 + (sizeof g_rules / sizeof *g_rules + 1) * sizeof(otp::rule_entry)];
     uint8_t count = 0;
-    for (auto &r : g_rules) {
-        if (r.value() == RULE_PLAYER) continue;
-        otp::rule_entry entry = {(uint8_t)r.id, (uint16_t)r.value()};
+    auto add = [&](otp::rule_id id, int value) {
+        otp::rule_entry entry = {(uint8_t)id, (uint16_t)value};
         memcpy(body + 1 + count++ * sizeof entry, &entry, sizeof entry);
-    }
+    };
+    for (auto &r : g_rules)
+        if (r.value() != RULE_PLAYER) add(r.id, r.value());
+    if (!g_zone_limits.empty())
+        for (auto &player : g_players) {
+            if (!player.used || player.addr.sin_port != to.sin_port || player.addr.sin_addr.s_addr != to.sin_addr.s_addr) continue;
+            if (auto it = g_zone_limits.find(player.nonce); it != g_zone_limits.end()) add(otp::RULE_ZONE_LIMIT, it->second);
+            break;
+        }
     body[0] = count;
     send_msg(to, otp::RULES, 0, body, (int)(1 + count * sizeof(otp::rule_entry)));
 }
+void rules_zone_limits(std::map<uint32_t, int> limits) {
+    if (limits == g_zone_limits) return;
+    g_rules_ever = true;
+    std::map<uint32_t, int> before;
+    before.swap(g_zone_limits);
+    g_zone_limits = std::move(limits);
+    auto of = [](const std::map<uint32_t, int> &list, uint32_t nonce) {
+        auto it = list.find(nonce);
+        return it == list.end() ? 0 : it->second;
+    };
+    for (auto &player : g_players)
+        if (player.used && of(before, player.nonce) != of(g_zone_limits, player.nonce)) g_limit_repeats[player.nonce] = 2;
+}
 void rules_tick() {
-    if (g_rules_changed || g_rules_repeat)
-        for (auto &player : g_players)
-            if (player.used) send_rules_maybe(player.addr);
+    for (auto &player : g_players) {
+        if (!player.used) continue;
+        auto again = g_limit_repeats.find(player.nonce);
+        if (g_rules_changed || g_rules_repeat || again != g_limit_repeats.end()) send_rules_maybe(player.addr);
+        if (again != g_limit_repeats.end() && !--again->second) g_limit_repeats.erase(again);
+    }
     g_rules_repeat = g_rules_changed;
     g_rules_changed = false;
 }

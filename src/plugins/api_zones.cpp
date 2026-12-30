@@ -1,7 +1,8 @@
 // Zones for plugins (docs/18 "Zones"): ot.zones.create/update/remove/get/list/players, onZoneEnter and onZoneExit. A zone is a
 // circle or an area with corners on the map (any height). It belongs to the plugin that made it: only that plugin gets its events, and it goes when the
 // plugin unloads. Checked here from the STATEs players send, at the 10 Hz plugin tick. Players' games know nothing about them.
-// Players in a zone with effects.ghost are ghosts (ghost.cpp), like in the host's own ghost zones (host_zones.cpp).
+// Players in a zone with effects.ghost are ghosts (ghost.cpp), like in the host's own ghost zones (host_zones.cpp). With
+// effects.speedLimit their mod gets the limit as long as they're in it (rules.cpp, RULE_ZONE_LIMIT).
 #include <math.h>
 #include <string.h>
 #include <iterator>
@@ -19,10 +20,14 @@ struct visitor {
     uint16_t id;
     std::string name;
 };
+struct zone_effects {
+    bool ghost = false;
+    int limit_kmh = 0;  // 0 = none
+};
 struct zone {
     uint32_t serial;  // another zone with the same id is another zone
     zone_shape shape;
-    bool ghost = false;
+    zone_effects effects;
     int data = LUA_REFNIL;
     std::map<uint32_t, visitor> inside;  // by session nonce
 };
@@ -80,14 +85,22 @@ void read_shape(lua_State *L, int t, zone_shape *out) {  // t.shape, which is th
     }
     lua_settop(L, top);
 }
-void read_effects(lua_State *L, int t, bool *ghost) {  // t.effects, which is there
+void read_effects(lua_State *L, int t, zone_effects *out) {  // t.effects, which is there
     int top = lua_gettop(L);
     lua_getfield(L, t, "effects");
-    if (!lua_istable(L, -1)) luaL_error(L, "zones: effects must be { ghost = true }");
-    only_fields(L, top + 1, "zones: effects", {"ghost"});
+    if (!lua_istable(L, -1)) luaL_error(L, "zones: effects must be a table, like { ghost = true }");
+    only_fields(L, top + 1, "zones: effects", {"ghost", "speedLimit"});
     lua_getfield(L, top + 1, "ghost");
     if (!lua_isnil(L, -1) && !lua_isboolean(L, -1)) luaL_error(L, "zones: effects.ghost must be true or false");
-    *ghost = lua_toboolean(L, -1) != 0;
+    zone_effects made;
+    made.ghost = lua_toboolean(L, -1) != 0;
+    lua_getfield(L, top + 1, "speedLimit");
+    if (!lua_isnil(L, -1)) {
+        double kmh = lua_type(L, -1) == LUA_TNUMBER ? lua_tonumber(L, -1) : 0;
+        if (!(kmh >= 20 && kmh <= 200)) luaL_error(L, "zones: effects.speedLimit must be 20 to 200 (km/h)");
+        made.limit_kmh = (int)lround(kmh);
+    }
+    *out = made;
     lua_settop(L, top);
 }
 zone *find_zone(lua_State *L, const char *id) {
@@ -122,9 +135,13 @@ void push_zone(lua_State *L, const std::string &id, const zone &z) {
         lua_setfield(L, -2, "polygon");
     }
     lua_setfield(L, -2, "shape");
-    lua_createtable(L, 0, 1);
-    lua_pushboolean(L, z.ghost);
+    lua_createtable(L, 0, 2);
+    lua_pushboolean(L, z.effects.ghost);
     lua_setfield(L, -2, "ghost");
+    if (z.effects.limit_kmh) {
+        lua_pushinteger(L, z.effects.limit_kmh);
+        lua_setfield(L, -2, "speedLimit");
+    }
     lua_setfield(L, -2, "effects");
     lua_getref(L, z.data);
     lua_setfield(L, -2, "data");
@@ -146,7 +163,7 @@ int l_create(lua_State *L) {
     zone made;
     read_shape(L, 1, &made.shape);
     lua_getfield(L, 1, "effects");
-    if (!lua_isnil(L, -1)) read_effects(L, 1, &made.ghost);
+    if (!lua_isnil(L, -1)) read_effects(L, 1, &made.effects);
     if (find_zone(L, id.c_str())) return refuse(L, "you already have a zone with this id");
     auto &mine = g_zones[plugin_of(L)];
     if (mine.size() >= MAX_ZONES) return refuse(L, "too many zones");
@@ -163,12 +180,12 @@ int l_update(lua_State *L) {
     only_fields(L, 2, "zones.update", {"shape", "effects", "data"});
     zone *z = find_zone(L, id);
     if (!z) return refuse(L, "no such zone of this plugin");
-    bool ghost = z->ghost;
+    zone_effects effects = z->effects;
     lua_getfield(L, 2, "effects");
-    if (!lua_isnil(L, -1)) read_effects(L, 2, &ghost);
+    if (!lua_isnil(L, -1)) read_effects(L, 2, &effects);
     lua_getfield(L, 2, "shape");
     if (!lua_isnil(L, -1)) read_shape(L, 2, &z->shape);
-    z->ghost = ghost;  // after the shape: one that doesn't work changes nothing
+    z->effects = effects;  // after the shape: one that doesn't work changes nothing
     lua_getfield(L, 2, "data");
     if (!lua_isnil(L, -1)) {
         lua_unref(L, z->data);
@@ -239,8 +256,9 @@ void zones_api_types(api_doc *doc) {
     doc->types.push_back({"ZoneShape", "{ circle: { x: number, z: number, r: number }?, polygon: { { x: number, z: number } }? }",
                           "One of the two: a circle around x/z with radius r (metres, up to 100000), or 3 to 100 corners in order. It "
                           "counts at any height."});
-    doc->types.push_back({"ZoneEffects", "{ ghost: boolean? }",
-                          "What a zone does by itself. ghost: players in it are ghosts, others drive through them."});
+    doc->types.push_back({"ZoneEffects", "{ ghost: boolean?, speedLimit: number? }",
+                          "What a zone does by itself. ghost: players in it are ghosts, others drive through them. speedLimit: trucks can't go faster "
+                          "in it, 20 to 200 km/h. The lowest limit counts."});
     doc->types.push_back({"ZoneSpec", "{ id: string, shape: ZoneShape, effects: ZoneEffects?, data: any? }",
                           "A zone to make: your own name for it (up to 64 characters), where it is, and anything you want back "
                           "in the events."});
@@ -251,9 +269,21 @@ void zones_api_types(api_doc *doc) {
 }
 void zones_release(plugin &p) { g_zones.erase(&p); }  // the data refs went with its VM
 
+static void tell_limits() {  // the lowest limit where each player is
+    std::map<uint32_t, int> limits;
+    for (auto &[p, zones] : g_zones)
+        for (auto &[id, z] : zones)
+            if (z.effects.limit_kmh)
+                for (auto &[nonce, who] : z.inside) {
+                    int &limit = limits.try_emplace(nonce, z.effects.limit_kmh).first->second;
+                    limit = std::min(limit, z.effects.limit_kmh);
+                }
+    rules_zone_limits(std::move(limits));
+}
 void zones_tick() {
     if (g_zones.empty()) {
         g_last.clear();
+        tell_limits();
         return;
     }
     struct driver {
@@ -311,6 +341,7 @@ void zones_tick() {
             }
         }
 
+    tell_limits();
     for (auto &e : events) {
         std::vector<int> handlers;
         for (plugin *p : plugins_loaded())
@@ -335,7 +366,7 @@ void zones_tick() {
 void plugins_zone_ghosts(std::vector<uint16_t> *ids) {
     for (auto &[p, zones] : plugin_host::g_zones)
         for (auto &[id, z] : zones) {
-            if (!z.ghost) continue;
+            if (!z.effects.ghost) continue;
             for (auto &[nonce, who] : z.inside) {
                 player_slot *slot = find_player(who.id);
                 if (slot && slot->nonce == nonce && std::find(ids->begin(), ids->end(), who.id) == ids->end()) ids->push_back(who.id);

@@ -149,6 +149,7 @@ bool rule_value_ok(otp::rule_id id, int value);
 int rule_get(otp::rule_id id);  // what everyone has now
 bool rule_plugin_set(const std::string &plugin, otp::rule_id id, int value);  // RULE_PLAYER = take it back; false: another plugin has it
 void rules_release(const std::string &plugin);
+void rules_zone_limits(std::map<uint32_t, int> limits);  // by session nonce: the speed limit where they are (api_zones.cpp)
 bool speed_limit_parse(const std::string &text, int *kmh);  // "50", "50 km/h", "30mph", "off" (0). Also for zones
 std::string speed_limit_text(int kmh);
 bool rules_cmd(const char *line);  // rules | rule <name> <value>; false = not ours

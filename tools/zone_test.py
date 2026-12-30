@@ -19,7 +19,7 @@ import time
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 EXE = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(TOOLS), 'build', 'server', 'Release', 'opentruck_server.exe')
 PORT = 43120
-JOIN, WELCOME, LEAVE, STATE, CHAT_SEND, GHOST = 0x01, 0x02, 0x04, 0x10, 0x60, 0x70
+JOIN, WELCOME, LEAVE, STATE, CHAT_SEND, GHOST, RULES = 0x01, 0x02, 0x04, 0x10, 0x60, 0x70, 0x77
 HDR = struct.Struct('<HBBIHH')
 fails = 0
 
@@ -36,6 +36,7 @@ class Player:
         self.s.settimeout(0.05)
         self.name, self.id, self.seq, self.x, self.z, self.cid = name, 0, 0, 9000.0, 0.0, 0
         self.ghosts = None  # None = never heard, False = the games decide, else a set of ids
+        self.rules = None  # None = never heard, else {rule id: value}
         for _ in range(20):
             self.send(JOIN, struct.pack('<IHB', random.getrandbits(32) | 1, 1, len(name)) + name.encode())
             try:
@@ -59,6 +60,8 @@ class Player:
                 d = self.s.recv(2048)
             except (BlockingIOError, ConnectionResetError):
                 return
+            if d[3] == RULES:
+                self.rules = dict(struct.unpack_from('<BH', d, HDR.size + 1 + 3 * i) for i in range(d[HDR.size]))
             if d[3] == GHOST:
                 body = d[HDR.size:]
                 self.ghosts = set(struct.unpack_from(f'<{body[1]}H', body, 2)) if body[0] else False
@@ -168,11 +171,27 @@ try:
     b.command('/round')
     expect(['round false true', 'round true', 'enter yard ann visits - in [ann]'], 'corners to a circle, a bad change changes nothing', 1.6)
     check(b.ghosts == {ann.id}, f'it kept its ghost effect (got {b.ghosts})')
+    check(ann.rules is None and b.rules is None, f'no limits so far: no RULES (got {ann.rules})')
+    ann.x, ann.z = 7050, 0
+    b.command('/slow')
+    expect(['slow 30 nil', 'enter road ann visits - in [ann]', 'exit yard ann online true in []'], 'two zones with a speed limit, one in the other', 1.6)
+    check(ann.rules == {6: 60} and not b.rules, f'only who is in it gets the limit (got {ann.rules}, {b.rules})')
+    ann.x = 7005
+    run(0.4)
+    check(ann.rules == {6: 30}, f'in both the lowest counts (got {ann.rules})')
+    ann.x = 7050
+    run(0.4)
+    check(ann.rules == {6: 60}, f'and back (got {ann.rules})')
+    b.command('/fast')
+    expect(['fast true'], 'the limit taken off', 1.6)
+    check(ann.rules == {}, f'no limit again (got {ann.rules})')
+    ann.x = 7005
+    run(0.4)
     with open(cmd + '.new', 'w') as f:
         f.write('plugin unload zones\n')
     os.replace(cmd + '.new', cmd)
     run(1.2)
-    check(b.ghosts is False, f'unloading the plugin ends it (got {b.ghosts})')
+    check(b.ghosts is False and ann.rules == {}, f'unloading the plugin ends both (got {b.ghosts}, {ann.rules})')
     with open(cmd + '.new', 'w') as f:
         f.write('plugin load zones\n')
     os.replace(cmd + '.new', cmd)
