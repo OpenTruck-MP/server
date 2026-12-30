@@ -143,6 +143,7 @@ try:
     again.id = old
     again.send(0x04)
     check(ann.wait(0x07, 0.5, old) is None, 'but nobody leaves for someone else')
+    again.drain()
     again.send(0x01, struct.pack('<IHB', 20 + len(b'\0\1and more'), 1, 3) + b'Bob')
     again.prove(bob.key)
     again.wait(0x16)
