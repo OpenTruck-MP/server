@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """--staff-devices (src/devices.cpp, shared/PROTOCOL.md "Device key"): a role only counts on a PC the host allowed. Stdlib only, starts
-its own servers on 43164..43166 (about 20 s).
+its own servers on 43185..43187 (about 20 s).
 
   python tools/device_test.py [server exe]
 
@@ -56,11 +56,11 @@ def allow(srv, player, pc):
 
 
 def test_on():
-    srv = Server(43164, '--max-per-ip', '0', '--staff-devices', 'on')
+    srv = Server(43185, '--max-per-ip', '0', '--staff-devices', 'on')
     key, pc, stolen_pc = Key(), os.urandom(32), os.urandom(32)
     srv.cmd('role define owner #ff0000')
     srv.cmd('role set %s owner' % key.id)
-    a, guest = joined(43164, 'anna', key), joined(43164, 'ben', Key())
+    a, guest = joined(43185, 'anna', key), joined(43185, 'ben', Key())
     features = next(b for t, _, b in a.got if t == WELCOME)[5:9]
     check(features[0] & 8, 'on: WELCOME says so')
     check(role(a) == '', 'on: no role before the PC is known')
@@ -72,7 +72,7 @@ def test_on():
     allow(srv, a, pc)
     check(role(a) == 'owner' and a.got[-1] and any(t == DEVICE_STATE and b[0] == OK for t, _, b in a.got), 'on: allowed, the role counts and they hear it')
 
-    thief = joined(43164, 'anna', key)
+    thief = joined(43185, 'anna', key)
     check(thief.ok and role(thief) == '', "on: the same player key on another PC has no role")
     check(say(thief, proof(stolen_pc, thief)) == WAITING, 'on: and has to wait')
     check(say(thief, proof(pc, thief, a.login.both)) is None and role(thief) == '', "on: a message from the owner's login doesn't work in another one")
@@ -80,24 +80,24 @@ def test_on():
     bad[40] ^= 1
     check(say(thief, bytes(bad)) is None and say(thief, proof(pc, thief)[:95]) is None and role(thief) == '', 'on: broken and short ones neither')
     # the same session goes on from another PC
-    again = Player(43164, 'anna', key, nonce=thief.login.nonce)
+    again = Player(43185, 'anna', key, nonce=thief.login.nonce)
     check(again.join() and role(again) == '', 'on: taking over a session starts without a role')
     check(say(again, proof(pc, again)) == OK and role(again) == 'owner', 'on: the allowed PC gets it right away')
 
     srv.stop()
-    srv = Server(43164, '--max-per-ip', '0', '--staff-devices', 'on', folder=srv.folder)
-    b = joined(43164, 'anna', key)
+    srv = Server(43185, '--max-per-ip', '0', '--staff-devices', 'on', folder=srv.folder)
+    b = joined(43185, 'anna', key)
     check(say(b, proof(pc, b)) == OK and role(b) == 'owner', 'on: still allowed after a restart')
     srv.cmd('device forget %s' % key.id)
     check(role(b) == '' and [x[0] for t, _, x in b.got if t == DEVICE_STATE][-1] == WAITING, 'on: forget takes it away at once')
 
 
 def test_old():
-    srv = Server(43165, '--max-per-ip', '0', '--timeout', '60000', '--staff-devices', 'on')
+    srv = Server(43186, '--max-per-ip', '0', '--timeout', '60000', '--staff-devices', 'on')
     key = Key()
     srv.cmd('role define owner #ff0000')
     srv.cmd('role set %s owner' % key.id)
-    old = OldPlayer(43165, 'olga', key)
+    old = OldPlayer(43186, 'olga', key)
     check(old.join() and old.id, 'old: a client from before gets in')
     old.pump(0.5)
     check(all(b[9:] == b'' for t, _, b in old.got if t == PLAYER_ROLE), 'old: but its role does not count')
@@ -105,11 +105,11 @@ def test_old():
 
 
 def test_off():
-    srv = Server(43166, '--max-per-ip', '0')
+    srv = Server(43187, '--max-per-ip', '0')
     key = Key()
     srv.cmd('role define owner #ff0000')
     srv.cmd('role set %s owner' % key.id)
-    a = joined(43166, 'anna', key)
+    a = joined(43187, 'anna', key)
     features = next(b for t, _, b in a.got if t == WELCOME)[5:9]
     check(not features[0] & 8 and role(a) == 'owner', 'off: roles work as before')
     check(say(a, proof(os.urandom(32), a)) is None and role(a) == 'owner', 'off: a DEVICE changes nothing')

@@ -73,7 +73,9 @@ void device_tick(player_slot &player) {  // after a DEVICE, and every 10 s becau
     if (state == player.device_state) return;
     player.device_state = state;
     if (!player.device_key.empty()) send_msg(player.addr, otp::DEVICE_STATE, 0, &state, 1);
-    if (state == otp::DS_WAITING) log_line("devices: %s", wanting(player).c_str());
+    if (state != otp::DS_WAITING) return;
+    log_line("devices: %s", wanting(player).c_str());
+    chat_system(player, player.device_key.empty() ? "Your role doesn't count here with this version, update opentruck." : "Your role doesn't count on this PC until the host allows it.");
 }
 void on_device(player_slot &player, const uint8_t *body, int body_len) {
     otp::device_body said;
