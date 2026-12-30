@@ -45,7 +45,7 @@ struct waiting_player {
     bool moving = false;  // a session that is in already, joining from another address (core hot reload, new port)
 };
 static std::vector<waiting_player> g_waiting;
-constexpr size_t MAX_WAITING = 64, MAX_EARLY = 12;
+constexpr size_t MAX_WAITING = 512, MAX_WAITING_PER_IP = 16, MAX_EARLY = 12;
 constexpr int MAX_PROOFS = 30;
 constexpr uint64_t PROOF_TIMEOUT_MS = 10000, CHALLENGE_AGAIN_MS = 500;
 constexpr uint64_t QUIET_MS = 3000;  // clients send something every second
@@ -141,8 +141,18 @@ static void refuse_full(const sockaddr_in &to) {
 static int sessions_from(const sockaddr_in &from) {
     int count = 0;
     for (auto &player : g_players) count += player.used && player.addr.sin_addr.s_addr == from.sin_addr.s_addr;
-    for (auto &waiting : g_waiting) count += waiting.slot.addr.sin_addr.s_addr == from.sin_addr.s_addr;
     return count;
+}
+// Anybody can send a JOIN in somebody else's name, so the waiting ones never keep others out: the oldest makes room.
+static void wait_for_proof(waiting_player &&next) {
+    size_t from_ip = 0;
+    for (size_t i = g_waiting.size(); i-- > 0;)
+        if (g_waiting[i].slot.addr.sin_addr.s_addr == next.slot.addr.sin_addr.s_addr && ++from_ip >= MAX_WAITING_PER_IP) {
+            g_waiting.erase(g_waiting.begin() + i);
+            break;
+        }
+    if (g_waiting.size() >= MAX_WAITING) g_waiting.erase(g_waiting.begin());
+    g_waiting.push_back(std::move(next));
 }
 static player_slot *free_slot() {
     for (auto &player : g_players)
@@ -257,6 +267,11 @@ bool on_waiting_packet(const sockaddr_in &from, uint8_t *packet, int len) {
         refuse_text(from, otp::RF_KICKED, kicked->reason);
         return true;
     }
+    if (g_max_per_ip && sessions_from(from) >= g_max_per_ip) {
+        refuse_text(from, otp::RF_KICKED, "too many players from your address");
+        log_line("refused %s '%s': %d sessions from this address", addr_str(from), ready.slot.name.c_str(), g_max_per_ip);
+        return true;
+    }
     player_slot *slot = free_slot();
     if (!slot) {
         refuse_full(from);
@@ -325,7 +340,8 @@ void waiting_tick() {
     for (size_t i = g_waiting.size(); i-- > 0;) {
         player_slot &slot = g_waiting[i].slot;
         if (now - slot.joined_ms < PROOF_TIMEOUT_MS) {
-            if (now - slot.last_challenge_ms >= CHALLENGE_AGAIN_MS) send_challenge(slot);
+            // after 0.5, 1, 2 and 4 s. Not more: they may not be who sent the JOIN. A real client sends that again, too
+            if (slot.challenges_sent < 5 && now - slot.last_challenge_ms >= CHALLENGE_AGAIN_MS << (slot.challenges_sent - 1)) send_challenge(slot);
             continue;
         }
         log_line("'%s' %s never proved a player key; dropped", slot.name.c_str(), addr_str(slot.addr));
@@ -428,11 +444,7 @@ void on_join(const sockaddr_in &from, const uint8_t *body, int body_len) {
         if (same_addr(g_waiting[i].slot.addr, from) ||
             (g_waiting[i].slot.nonce == join.nonce && g_waiting[i].slot.addr.sin_addr.s_addr == from.sin_addr.s_addr))
             g_waiting.erase(g_waiting.begin() + i);
-    if (g_waiting.size() >= MAX_WAITING && (g_auth_required || known)) {
-        refuse_full(from);
-        return;
-    }
-    if (g_max_per_ip && sessions_from(from) >= g_max_per_ip + (known ? 1 : 0)) {  // (a moving one counts twice until it moved)
+    if (g_max_per_ip && !known && sessions_from(from) >= g_max_per_ip) {
         refuse_text(from, otp::RF_KICKED, "too many players from your address");
         log_line("refused %s '%s': %d sessions from this address", addr_str(from), name.c_str(), g_max_per_ip);
         return;
@@ -446,7 +458,7 @@ void on_join(const sockaddr_in &from, const uint8_t *body, int body_len) {
         joining.name = known->name;
         send_welcome(from, joining.id);
         send_challenge(joining);
-        g_waiting.push_back({joining, {}, 0, true});
+        wait_for_proof({joining, {}, 0, true});
         return;
     }
     if (!password_join_ok(from, flags, &code, &password_reason)) {
@@ -470,7 +482,7 @@ void on_join(const sockaddr_in &from, const uint8_t *body, int body_len) {
     send_welcome(from, joining.id);
     send_challenge(joining);
     if (g_auth_required) {
-        g_waiting.push_back({joining, {}, 0, false});
+        wait_for_proof({joining, {}, 0, false});
         return;
     }
     *slot = joining;

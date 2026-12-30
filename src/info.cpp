@@ -1,6 +1,9 @@
 // INFO: what the server list shows before anyone joins (docs/04 "Server list"). Answered for everyone who asks, 10 a second per address.
 #include <string.h>
 
+#include <algorithm>
+#include <map>
+
 #include "server.h"
 
 static std::string g_description;
@@ -29,6 +32,21 @@ bool info_set_mode(const char *name) {
         }
     return false;
 }
+// Anybody can ask in somebody else's name, and the answer is bigger than a short request. So those get the description only now and then
+// (a server list asks every few seconds), a request as big as our answer always gets it.
+static bool may_be_long(const sockaddr_in &from, int request_len, size_t answer_len) {
+    static std::map<uint32_t, std::pair<uint64_t, int>> s_short;  // address -> since, how many
+    constexpr uint64_t PER_MS = 10000;
+    constexpr int MAX_SHORT = 10;
+    if ((size_t)request_len >= answer_len) return true;
+    uint64_t now = now_ms();
+    if (s_short.size() >= 4096)
+        for (auto it = s_short.begin(); it != s_short.end();) it = now - it->second.first > PER_MS ? s_short.erase(it) : std::next(it);
+    if (s_short.size() >= 4096 && !s_short.count(from.sin_addr.s_addr)) return false;
+    auto &[since, count] = s_short[from.sin_addr.s_addr];
+    if (now - since > PER_MS) since = now, count = 0;
+    return ++count <= MAX_SHORT;
+}
 void on_info_req(const sockaddr_in &from, const uint8_t *body, int body_len) {
     if (body_len < (int)sizeof(otp::info_req_body)) return;
     otp::info_req_body request;
@@ -43,8 +61,9 @@ void on_info_req(const sockaddr_in &from, const uint8_t *body, int body_len) {
                               (rule_get(otp::RULE_FUEL) > 0 ? otp::IF_FUEL : 0) | (rule_get(otp::RULE_SPEED_LIMIT) > 0 ? otp::IF_SPEED_LIMIT : 0));
     std::string reply((const char *)&info, sizeof info);
     reply += name;
-    for (uint8_t byte : {(uint8_t)g_game, flags, g_mode, (uint8_t)g_description.size()}) reply += (char)byte;
-    reply += g_description;
+    const std::string &description = may_be_long(from, body_len, reply.size() + 4 + g_description.size()) ? g_description : std::string();
+    for (uint8_t byte : {(uint8_t)g_game, flags, g_mode, (uint8_t)description.size()}) reply += (char)byte;
+    reply += description;
     send_msg(from, otp::INFO, 0, reply.data(), (int)reply.size());
     if (g_verbose) log_line("info request from %s", addr_str(from));
 }
