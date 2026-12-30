@@ -387,6 +387,16 @@ const char *money_set(const std::string &key, double balance, std::string name =
 void money_tick();                                          // saves what changed
 void money_stop();
 bool money_cmd(const char *line);                           // money ...; false = not ours
+
+// ---- playtime.cpp: hours per player key, and guests (docs/04 "Playtime") ----
+extern double g_guest_hours;                                // --guest-hours: who drove less is a guest, 0 = nobody is
+double playtime_driven(const std::string &key);             // seconds on this server
+double playtime_online(const std::string &key);
+bool playtime_guest(const player_slot &player);
+void playtime_ghosts(std::vector<uint16_t> *ids);           // adds the guests
+void playtime_tick();
+void playtime_stop();
+bool playtime_cmd(const char *line);                        // playtime | trust | untrust; false = not ours
 std::string plat_utf8_path(const std::string &path);        // plat.cpp: a path as SQLite wants it
 
 // ---- admin/roles.cpp: player keys and roles (docs/04 "Player keys and roles") ----

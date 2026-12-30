@@ -62,6 +62,12 @@ struct lua_player {
         return "";
     }
     double get_money() const { return money_get(get_key()); }
+    double get_hours_driven() const { return playtime_driven(get_key()) / 3600; }
+    double get_hours_online() const { return playtime_online(get_key()) / 3600; }
+    bool get_guest() const {
+        player_slot *slot = live();
+        return slot && playtime_guest(*slot);
+    }
     std::string get_role() const {
         player_slot *slot = live();
         return slot ? role_of(*slot) : "";
@@ -503,7 +509,7 @@ void build_api(plugin &p, api_doc *doc) {
               "AI traffic in their game now: \"local\" (their own, unsynced) or \"off\" (held at 0).")
         .method("setTraffic", &lua_player::set_traffic, "mode: \"local\" | \"off\"", "boolean",
                 "Sets their AI traffic. Only after ot.traffic.takeOver() (false otherwise, or if they are gone).")
-        .prop("ghost", &lua_player::get_ghost, "boolean", "A ghost because a plugin says so (ot.ghost), or in a ghost zone.")
+        .prop("ghost", &lua_player::get_ghost, "boolean", "A ghost because a plugin says so (ot.ghost), in a ghost zone, or a guest.")
         .method("setGhost", &lua_player::set_ghost, "ghost: boolean", "boolean",
                 "Makes them a ghost, or solid again, for everyone. Only after ot.ghost.takeOver() (false otherwise, or if gone).")
         .prop("roleColor", &lua_player::get_role_color, "number",
@@ -517,6 +523,9 @@ void build_api(plugin &p, api_doc *doc) {
         .method("setMapHidden", &lua_player::set_map_hidden, "hidden: boolean", "boolean",
                 "Hides their dot from every other player's world map and minimap (they still see their own truck). Undone "
                 "when your plugin unloads. false if they are gone.")
+        .prop("hoursDriven", &lua_player::get_hours_driven, "number", "How many hours they have driven on this server, all visits. Standing still doesn't count.")
+        .prop("hoursOnline", &lua_player::get_hours_online, "number", "How many hours they were on this server, all visits.")
+        .prop("guest", &lua_player::get_guest, "boolean", "New here (--guest-hours): others drive through them and they can't place props.")
         .prop("money", &lua_player::get_money, "number",
               "Their balance on this server, shared by all plugins. Not the money in their game. 0 for a player without a key.")
         .method("offerJob", job_offer, "job: JobSpec", "(number?, string?)",

@@ -196,7 +196,7 @@ S.slow=0;
 // ---- JS: players, map ----
 R"P(function statusBadges(p){const b=[];
  if(!p.state)b.push(badge('loading','mut','no position yet'));if(p.paused)b.push(badge('paused','warn'));
- if(p.ghost)b.push(badge('ghost','info'));if(p.muted)b.push(badge('muted','bad'));
+ if(p.ghost)b.push(badge('ghost','info'));if(p.guest)b.push(badge('guest','info'));if(p.muted)b.push(badge('muted','bad'));
  if(p.traffic_owner)b.push(badge('traffic owner','ok','AI traffic comes from this game'));
  if(p.parked)b.push(badge('parked','mut','standing still, so the server passes it on every 2 s only'));if(p.trailer)b.push(badge('trailer','mut'));if(!p.authed)b.push(badge('no key','warn','no player key: bans by IP/name only'));
  if(p.heard_s>3)b.push(badge('silent '+dur(p.heard_s),'bad'));return b}
@@ -218,7 +218,7 @@ function detail(p){if(!p)return el('div');const h=heading(p.q),v=p.vel,dl=el('dl
  kv('Player','#'+p.id+' ',nameCell(p));kv('Address',el('span',{class:'mono'},p.ip+':'+p.port));
  kv('Player key',p.key?el('span',{class:'mono'},p.key):'none (old client or not proven yet)');
  kv('Position',p.state?el('span',{class:'mono'},p.x.toFixed(1)+', '+p.y.toFixed(1)+', '+p.z.toFixed(1)):'—',p.state_age_s>3?' ('+dur(p.state_age_s)+' old)':'');
- kv('Truck',p.truck_name||'—');if(p.trailer)kv('Hauling',haulTxt(p));
+ kv('Truck',p.truck_name||'—');if(p.trailer)kv('Hauling',haulTxt(p));kv('Drove here',p.driven_h.toFixed(1)+' h');
  kv('Near',nearTxt(p));kv('Speed',speedTxt(p));
  kv('Heading',p.state?Math.round(h.deg)+'° '+compass(h.deg):'—');
  kv('Velocity',el('span',{class:'mono'},v.map(a=>a.toFixed(1)).join(', ')+' m/s'));
@@ -325,6 +325,9 @@ const CMDS=[
 ['Players','disallow','Take a player off the allowlist (kicks them if the list is on)',[['who','Player id or key','player']],1],
 ['Players','update','Push the published client build (or a given build) to everyone or one player',[['who','all / player id / name','text',1,'all'],['build','Build id (optional)','text',1]],1],
 ['Players','money','List the 20 richest players in the log',[]],
+['Players','playtime','List the 20 players who drove the most in the log',[]],
+['Players','trust','A new player is no guest from now on (--guest-hours)',[['who','Player id or key','player']]],
+['Players','untrust','Take that back',[['who','Player id or key','player']]],
 ['Players','money add','Give a player money on this server (a negative amount takes it)',[['who','Player id or key','player'],['amount','Amount','num']]],
 ['Players','money set','Set a player\'s balance on this server',[['who','Player id or key','player'],['amount','Amount','num']]],
 ['Chat','say','Announce a server message to everyone',[['text','Message','rest']]],

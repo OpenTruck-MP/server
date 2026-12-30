@@ -142,6 +142,7 @@ static void server_cmd(const char *line, const char *by) {
     if (modlog_cmd(line)) return;  // modlog [text]
     if (reports_cmd(line, by)) return;  // reports [all] | report <number> | report close <number> [note]
     if (chat_cmd(line)) return;  // say <text> | mute <id> [minutes] | unmute <id, key or ip> | mutes
+    if (playtime_cmd(line)) return;  // playtime [<id or key>] | trust|untrust <id or key>
     if (money_cmd(line)) return;  // money [<id or key>] | money add|set <id or key> <amount>
     if (allowlist_cmd(line)) return;  // allow [<id or key> [name]] | disallow <id or key>
     if (rules_cmd(line)) return;  // rules | rule <name> <value>
@@ -557,6 +558,7 @@ int main(int argc, char **argv) {
             plugins_tick();
             rules_tick();
             money_tick();
+            playtime_tick();
             mapfeed_tick();
             props_tick();
             raycast_tick();
@@ -627,6 +629,7 @@ int main(int argc, char **argv) {
         }
     plugins_stop();
     money_stop();
+    playtime_stop();
     mapfeed_stop();
     web_stop(3000);  // what onShutdown sent
     for (auto &conn : g_http_conns) closesocket(conn.sock);

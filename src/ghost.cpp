@@ -64,10 +64,10 @@ void ghost_release(const std::string &plugin) {
 }
 static bool has(const std::vector<uint16_t> &ids, uint16_t id) { return std::find(ids.begin(), ids.end(), id) != ids.end(); }
 bool ghost_get(uint16_t id) { return has(g_ghosts, id) || has(g_zone_ghosts, id); }
-void ghost_zones(const std::vector<uint16_t> &ids) {  // every tick: who is in a ghost zone
+void ghost_zones(const std::vector<uint16_t> &ids) {  // every tick: who is in a ghost zone, or a guest (playtime.cpp)
     for (auto &player : g_players)
         if (player.used && has(ids, player.id) != has(g_zone_ghosts, player.id))
-            log_line("ghost: player %u '%s' drove %s a ghost zone", player.id, player.name.c_str(), has(ids, player.id) ? "into" : "out of");
+            log_line("ghost: player %u '%s' is %s", player.id, player.name.c_str(), has(ids, player.id) ? "a ghost (ghost zone or guest)" : "out of the ghost zone or no guest any more");
     g_zone_ghosts = ids;
     if (!ids.empty()) g_ghost_ever = true;
     bool changed = !(current() == g_sent);

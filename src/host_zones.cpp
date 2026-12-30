@@ -351,5 +351,6 @@ void host_zones_tick() {
         z.visits.swap(visits);
     }
     plugins_zone_ghosts(&ghosts);
+    playtime_ghosts(&ghosts);
     ghost_zones(ghosts);
 }

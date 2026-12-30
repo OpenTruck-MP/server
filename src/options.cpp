@@ -62,6 +62,7 @@ static std::vector<option> option_table(server_options *o) {
         {"game", "ats|ets2", [](const std::string &v) { const games::game_t *game = games::find(v.c_str()); return game && (g_game = game->id, true); }},
         {"auth", "required|optional", [](const std::string &v) { return g_auth_required = v == "required", g_auth_required || v == "optional"; }},
         {"allowlist", "on|off", [](const std::string &v) { return on_off(v, &g_allowlist_on); }},
+        {"guest-hours", "0..1000, 0 = off", [](const std::string &v) { return number(v, 0, 1000, &g_guest_hours); }},
         {"zones-on-map", "on|off", [](const std::string &v) { return on_off(v, &g_zones_on_map); }},
         {"public-map", "on, minimal, off or an address", [](const std::string &v) { return mapfeed_set(v.c_str()); }},
         {"password", "1 to 64 characters: English letters, digits, spaces and signs", [](const std::string &v) { return password_set(v); }},
@@ -117,7 +118,7 @@ static void usage() {
            "             player's own unsynced traffic, plus the phase-1 owner relay, docs/09) or auto (local while no\n"
            "             other player is within 1500 m, off until they are all over 2000 m away; no relay) or shared\n"
            "             (local, and every player sends its own cars; convoy's spawn rule between players, docs/09)\n"
-           "                        [--auth required|optional] [--allowlist on|off] [--password text] [--max-per-ip 8] [--prop-roles owner,admin]\n"
+           "                        [--auth required|optional] [--allowlist on|off] [--password text] [--max-per-ip 8] [--guest-hours 0] [--prop-roles owner,admin]\n"
            "  --auth: required (default): players without a player key are refused; optional lets them in\n"
            "  --allowlist: on = only the player keys in _allowlist.txt get in (add them with `allow <key> [name]`)\n"
            "  --password: players have to type this to join (needs a client that knows passwords and --auth required)\n"
@@ -136,6 +137,8 @@ static void usage() {
            "  --plugins: Luau plugin folder (default: plugins next to the exe) or off (Plugins-Plan.md, docs/18)\n"
            "  --companies: job point table for ot.jobs.nearest (default: companies.txt next to the exe, docs/11;\n"
            "               companies_ets2.txt with --game ets2)\n"
+           "  --guest-hours: who has driven less than this here is a ghost for the others and can't place props (default 0 = off,\n"
+           "                 `trust <id>` lets someone skip it, and so does a role)\n"
            "  --zones-on-map: on = zones you make from now on are shown on that map too (default off, `zone map` changes one)\n"
            "  --public-map: on (default) shows this server and its players on opentruck.xyz/map, minimal only how many are on,\n"
            "                off nothing\n"

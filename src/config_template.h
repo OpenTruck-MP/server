@@ -21,6 +21,8 @@ name = @NAME@
 # Who gets in, and what they can do
 # allowlist = true
 # max-per-ip = 4
+# New players are ghosts and can't place props until they have driven this many hours here
+# guest-hours = 3
 # opentruck.xyz/map shows your server, also with an allowlist. "minimal" shows only how many are on, false nothing
 # public-map = false
 # Show new zones on that map. You can change it for each zone with: zone map <name> on|off

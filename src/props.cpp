@@ -42,7 +42,7 @@ void props_changed() {  // the autosave
 }
 std::string g_prop_roles = "owner,admin";
 bool props_allowed(player_slot &sender) {
-    if (g_prop_roles == "all") return true;
+    if (g_prop_roles == "all" && !playtime_guest(sender)) return true;
     std::string role = role_of(sender);
     if (!role.empty())
         for (size_t at = 0; at <= g_prop_roles.size();) {
@@ -54,7 +54,7 @@ bool props_allowed(player_slot &sender) {
         sender.last_prop_refusal_ms = now_ms();
         log_line("player %u '%s': prop change refused (role '%s', --prop-roles %s)", sender.id, sender.name.c_str(), role.c_str(),
                  g_prop_roles.c_str());
-        chat_system(sender, "Only staff can change props on this server.");
+        chat_system(sender, g_prop_roles == "all" ? "You can place props once you have driven here for a while." : "Only staff can change props on this server.");
     }
     return false;
 }
