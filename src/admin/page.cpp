@@ -78,7 +78,7 @@ R"P(<div class="top"><div><h1 id="title">opentruck server</h1><div class="mut" i
 <div id="ov-detail" style="margin-top:12px"></div>
 <h3 style="margin-top:14px">Recent chat</h3><div class="log mono" id="ov-chat" style="height:200px"></div></div></div></section>
 
-<section class="tab" id="t-players"><div class="wrap"><table><thead><tr><th>ID</th><th>Name</th><th>Speed</th><th>Drive</th><th>Heading</th><th>Near</th>
+<section class="tab" id="t-players"><div class="wrap"><table><thead><tr><th>ID</th><th>Name</th><th>Truck</th><th>Speed</th><th>Drive</th><th>Heading</th><th>Near</th>
 <th>Status</th><th>Online</th><th>Heard</th><th>States/s</th><th></th></tr></thead><tbody id="pl"></tbody></table></div>
 <div id="pl-detail" style="margin-top:12px"></div></section>
 
@@ -203,6 +203,8 @@ function nameCell(p){return el('span',null,el('span',{style:p.name_rgb?'color:'+
  p.role?el('span',{class:'badge',style:'color:'+p.role_rgb+';margin-left:6px'},p.role):null)}
 function speedTxt(p){return p.state?mph(p.speed_ms).toFixed(0)+' mph · '+kmh(p.speed_ms).toFixed(0)+' km/h':'—'}
 function nearTxt(p){if(!p.state)return '—';const n=nearest(p.x,p.z);return n?n.city.name+' ('+n.km.toFixed(n.km<10?1:0)+' km)':'—'}
+function idTxt(id){const t=id.replace(/[._]/g,' ');return t.charAt(0).toUpperCase()+t.slice(1)}
+function haulTxt(p){return p.trailer?[p.trailer_type?idTxt(p.trailer_type):'Trailer',p.cargo?idTxt(p.cargo):'empty'].join(' · '):''}
 function actions(p){return el('span',{class:'row'},
  btn('Map',()=>{select(p.id);$('m-follow').value=p.id;location.hash='overview'}),
  btn(p.muted?'Unmute':'Mute',()=>{if(p.muted)run('unmute '+p.id);else{const m=prompt('Mute '+p.name+' for how many minutes? (0 = until unmuted)','10');if(m!==null)run('mute '+p.id+' '+(parseInt(m)||0))}}),
@@ -215,22 +217,23 @@ function detail(p){if(!p)return el('div');const h=heading(p.q),v=p.vel,dl=el('dl
  kv('Player','#'+p.id+' ',nameCell(p));kv('Address',el('span',{class:'mono'},p.ip+':'+p.port));
  kv('Player key',p.key?el('span',{class:'mono'},p.key):'none (old client or not proven yet)');
  kv('Position',p.state?el('span',{class:'mono'},p.x.toFixed(1)+', '+p.y.toFixed(1)+', '+p.z.toFixed(1)):'—',p.state_age_s>3?' ('+dur(p.state_age_s)+' old)':'');
+ kv('Truck',p.truck_name||'—');if(p.trailer)kv('Hauling',haulTxt(p));
  kv('Near',nearTxt(p));kv('Speed',speedTxt(p));
  kv('Heading',p.state?Math.round(h.deg)+'° '+compass(h.deg):'—');
  kv('Velocity',el('span',{class:'mono'},v.map(a=>a.toFixed(1)).join(', ')+' m/s'));
  kv('Engine',p.rpm?Math.round(p.rpm)+' rpm':'—');
  if(p.drive)kv('Pedals',el('span',null,'throttle ',pbar(p.drive.throttle),'  brake ',pbar(p.drive.brake),'  clutch ',pbar(p.drive.clutch),'  gear '+gearTxt(p.drive.gear)));
- if(p.trailer_pos)kv('Trailer',el('span',{class:'mono'},p.trailer_pos.map(a=>a.toFixed(1)).join(', ')));
+ if(p.trailer_pos)kv('Trailer position',el('span',{class:'mono'},p.trailer_pos.map(a=>a.toFixed(1)).join(', ')));
  kv('AI traffic',(p.traffic_owner?'owner · ':'')+'mode '+(TM[p.traffic_mode]||p.traffic_mode)+(p.traffic_shared?' · gets shared':'')+((p.traffic_caps&2)?' · handover':''));
  kv('Packets',p.states+' states in ('+(S.rates[p.id]||0).toFixed(1)+'/s) · '+p.relayed+' relayed out');
  kv('Last heard',p.heard_s.toFixed(1)+' s ago');kv('Online',dur(p.online_s));kv('Status',...statusBadges(p));
  return el('div',{class:'card'},dl,el('div',{class:'row',style:'margin-top:10px'},actions(p)))}
 function select(id){S.sel=S.sel===id?null:id;renderPlayers();drawMap()}
 function renderPlayers(){const ps=S.players,pl=$('pl'),ov=$('ov-pl');pl.replaceChildren();ov.replaceChildren();
- if(!ps.length){empty(pl,11,'No players online');empty(ov,2,'No players online')}
+ if(!ps.length){empty(pl,12,'No players online');empty(ov,2,'No players online')}
  const fol=$('m-follow'),fv=fol.value;fol.replaceChildren(el('option',{value:''},'nobody'),...ps.map(p=>el('option',{value:p.id},p.name)));fol.value=fv;
  for(const p of ps){const h=heading(p.q),sel=S.sel===p.id;
-  pl.append(el('tr',{class:'click'+(sel?' sel':''),onclick:e=>{if(e.target.tagName!=='BUTTON')select(p.id)}},tdn(p.id),td(nameCell(p)),tdn(speedTxt(p)),
+  pl.append(el('tr',{class:'click'+(sel?' sel':''),onclick:e=>{if(e.target.tagName!=='BUTTON')select(p.id)}},tdn(p.id),td(nameCell(p)),td(p.truck_name||'—',el('div',{class:'mut',style:'font-size:12px'},haulTxt(p))),tdn(speedTxt(p)),
    tdn(p.drive?gearTxt(p.drive.gear)+' · '+Math.round(p.rpm)+' rpm':p.rpm?Math.round(p.rpm)+' rpm':'—'),
    tdn(p.state?Math.round(h.deg)+'° '+compass(h.deg):'—'),td(nearTxt(p)),td(...statusBadges(p)),tdn(dur(p.online_s)),
    tdn(p.heard_s<1?'now':p.heard_s.toFixed(1)+'s'),tdn((S.rates[p.id]||0).toFixed(1)),td(actions(p))));

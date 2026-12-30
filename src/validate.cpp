@@ -148,6 +148,7 @@ void on_accessories(player_slot &sender, uint8_t *packet, int len) {
     }
     relay(sender, packet, len);  // rewrites header.player, so the cached copy is ready to replay
     cache.parts[head.part].assign(packet, packet + len);
+    vehicle_info_update(sender, head.kind);
 }
 
 bool traffic_create_ok(player_slot &sender, const uint8_t *body, int body_len) {

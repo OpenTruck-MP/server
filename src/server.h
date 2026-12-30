@@ -34,6 +34,7 @@ struct player_slot {
     uint64_t last_receive_ms = 0, last_keepalive_ms = 0;
     uint64_t states_received = 0, packets_relayed = 0;
     accessory_cache accessories[2];
+    std::string truck_model, trailer_type, cargo;  // from those: "peterbilt.389", "box", "apples" (vehicle_info.cpp). The trailer's stay when it's uncoupled
     uint64_t joined_ms = 0, last_state_ms = 0;  // for the admin page
     bool have_state = false;
     uint8_t traffic_mode = otp::TM_OFF;  // --traffic auto: the traffic setting last sent to this player
@@ -250,6 +251,8 @@ void companies_load(const std::string &path);
 std::vector<std::pair<double, const company_point *>> companies_nearest(double x, double z, size_t count, bool base_only);
 
 // ---- validate.cpp: what reaches other players' games (docs/04 "Input validation") ----
+void vehicle_info_update(player_slot &player, int kind);  // vehicle_info.cpp: after a part of the set was cached, 0 truck, 1 trailer
+std::string truck_name(const std::string &model);        // "peterbilt.389" -> "Peterbilt 389"
 void on_accessories(player_slot &sender, uint8_t *packet, int len);  // check, rate limit, cache and relay (or strike)
 bool traffic_create_ok(player_slot &sender, const uint8_t *body, int body_len);  // false = refused (a strike; may kick)
 void validate_player_left(uint16_t id);

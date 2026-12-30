@@ -73,6 +73,7 @@ python tools/chat_test.py
 python tools/mod_test.py
 python tools/config_test.py
 python tools/parked_test.py
+python tools/truck_test.py
 python tools/layout_test.py
 python tools/attach_test.py
 python tools/guard_test.py

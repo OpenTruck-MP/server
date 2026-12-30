@@ -88,6 +88,10 @@ struct lua_player {
     double get_clutch() const { return live() && live()->have_drive ? live()->drive.clutch / 255.0 : 0; }
     int get_gear() const { return live() && live()->have_drive ? live()->drive.gear : 0; }
     double get_rpm() const { return live() ? live()->rpm : 0; }
+    std::string get_truck() const { return live() ? live()->truck_model : ""; }
+    std::string get_truck_name() const { return live() ? truck_name(live()->truck_model) : ""; }
+    std::string get_trailer() const { return live() && live()->trailer ? live()->trailer_type : ""; }
+    std::string get_cargo() const { return live() && live()->trailer ? live()->cargo : ""; }
     bool get_paused() const { return live() && (live()->state_flags & otp::SF_PAUSED); }
     bool get_has_position() const { return live() && live()->have_state; }
     std::string get_traffic() const {  // what their game runs now (TRAFFIC_OWNER byte 2)
@@ -486,6 +490,13 @@ void build_api(plugin &p, api_doc *doc) {
         .prop("rpm", &lua_player::get_rpm, "number", "Engine rpm (0 = unknown).")
         .prop("hasInputs", &lua_player::get_has_inputs, "boolean",
               "Their client sends pedals and gear (2026-10-17 or newer); false = throttle/brake/clutch/gear read 0.")
+        .prop("truck", &lua_player::get_truck, "string",
+              "The truck they drive, like \"peterbilt.389\". \"\" until their game sent it, about a second after joining.")
+        .prop("truckName", &lua_player::get_truck_name, "string", "The same to show to people, like \"Peterbilt 389\".")
+        .prop("trailer", &lua_player::get_trailer, "string",
+              "The type of the coupled trailer, like \"box\" or \"flatbed\". \"\" without one.")
+        .prop("cargo", &lua_player::get_cargo, "string",
+              "What's in the coupled trailer, named like in ot.jobs. \"\" if it's empty or there is none.")
         .prop("paused", &lua_player::get_paused, "boolean", "Their game is paused.")
         .prop("hasPosition", &lua_player::get_has_position, "boolean", "A state arrived since joining (x/y/z are valid).")
         .prop("traffic", &lua_player::get_traffic, "\"local\" | \"off\"",
@@ -559,5 +570,7 @@ void build_api(plugin &p, api_doc *doc) {
     lua_setglobal(L, "opentruck");
     lua_pushcfunction(L, l_require, "require");
     lua_setglobal(L, "require");
+    lua_pushcfunction(L, l_log, "print");  // Luau's own goes straight to stdout: no time, no plugin id, not on the admin page
+    lua_setglobal(L, "print");
 }
 }  // namespace plugin_host

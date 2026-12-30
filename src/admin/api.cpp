@@ -86,6 +86,8 @@ static std::string player_json(const player_slot &player, uint64_t now) {
         ",\"state\":" + json_bool(player.have_state) + ",\"x\":" + json_num(player.pos[0]) + ",\"y\":" + json_num(player.pos[1]) +
         ",\"z\":" + json_num(player.pos[2]) + ",\"speed_ms\":" + json_num(player.speed) +
         ",\"paused\":" + json_bool(player.state_flags & otp::SF_PAUSED) + ",\"trailer\":" + json_bool(player.trailer) + ",\"parked\":" + json_bool(player.parked) +
+        ",\"truck\":" + json_str(player.truck_model) + ",\"truck_name\":" + json_str(truck_name(player.truck_model)) +
+        ",\"trailer_type\":" + json_str(player.trailer ? player.trailer_type : "") + ",\"cargo\":" + json_str(player.trailer ? player.cargo : "") +
         ",\"state_age_s\":" + json_num(player.have_state ? (now - player.last_state_ms) / 1000.0 : 0) +
         ",\"key\":" + json_str(player.key_id) + ",\"role\":" + json_str(role_of(player)) +
         ",\"role_rgb\":" + json_str(rgb_hex(role_rgb)) +
