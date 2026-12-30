@@ -301,8 +301,10 @@ void send_challenge(player_slot &player);
 bool key_proven(player_slot &player, const uint8_t *body, int body_len);  // a valid AUTH_PROOF: sets player.key_id
 void key_accepted(player_slot &player);                                    // a joined player's key: note, log, role to everyone
 void on_auth_proof(player_slot &player, const uint8_t *body, int body_len);
+bool permission_ok(const std::string &permission);  // "jobs.post"
+bool player_can(const player_slot &player, const std::string &permission);  // by their role, or allowed for everyone
 void role_cmd(const char *line);
-std::string roles_json();  // for the admin page: {roles: [{name, rgb, name_rgb}], members: [{key, role, note, online, synced}]}
+std::string roles_json();  // for the admin page: {roles: [{name, rgb, name_rgb, may, synced}], members: [{key, role, note, online, synced}], everyone_may}
 // role name ("" = member) and colours (0xRRGGBB; name_rgb NAME_RGB_DEFAULT = default), as PLAYER_ROLE sends them
 void role_info(const player_slot &player, std::string *name, uint32_t *role_rgb, uint32_t *name_rgb);
 

@@ -66,6 +66,13 @@ struct lua_player {
         player_slot *slot = live();
         return slot ? role_of(*slot) : "";
     }
+    int can(lua_State *L) {  // p:can(permission) -> bool
+        std::string permission = luaL_checkstring(L, 2);
+        if (!permission_ok(permission)) luaL_error(L, "can: '%s' isn't a permission name (like jobs.post: a-z 0-9 _ - and dots, up to 48)", permission.c_str());
+        player_slot *slot = live();
+        lua_pushboolean(L, slot && player_can(*slot, permission));
+        return 1;
+    }
     std::string get_ip() const {
         player_slot *slot = live();
         return slot ? ip_str(slot->addr) : "";
@@ -455,6 +462,9 @@ void build_api(plugin &p, api_doc *doc) {
               "Player key id (16 hex digits), stable across name changes. Still set after they left. With --auth optional it is \"\" "
               "until the client proves its key (about a second after joining), or for good if it has none.")
         .prop("role", &lua_player::get_role, "string", "Server role (roles.txt); \"\" = plain member.")
+        .method("can", &lua_player::can, "permission: string", "boolean",
+                "Whether the host allows them this, like p:can(\"jobs.post\"). Start the name with your plugin's id. Granted with `role allow "
+                "<role> <permission>`; nobody has it until then. false if they are gone.")
         .prop("ip", &lua_player::get_ip, "string", "IP address; \"\" once gone.")
         .prop("x", &lua_player::get_x, "number", "World position (game metres), from their last state.")
         .prop("y", &lua_player::get_y, "number", "World position (height).")

@@ -98,7 +98,7 @@ R"P(<div class="top"><div><h1 id="title">opentruck server</h1><div class="mut" i
 <input id="bv" placeholder="1.2.3.4, player name or key id"><input id="bd" placeholder="Time: 12h, 7d, perm" size="16" title="30m, 12h, 7d, 2w or perm. Empty: 7 days for an IP, else permanent"><input id="br" placeholder="Reason (shown to the player)" size="32"><button class="d" id="bb">Ban</button></div>
 <div class="wrap"><table><thead><tr><th>#</th><th>IP</th><th>Name</th><th>Key</th><th>Reason</th><th>Since</th><th>Ends</th><th></th></tr></thead><tbody id="bl"></tbody></table></div>
 <h2>Chat mutes</h2><div class="wrap"><table><thead><tr><th>Name</th><th>Key / IP</th><th>Left</th><th></th></tr></thead><tbody id="ml"></tbody></table></div>
-<h2>Roles</h2><div class="wrap"><table><thead><tr><th>Role</th><th>Colour</th><th>Name colour</th><th>Players</th><th></th></tr></thead><tbody id="rl"></tbody></table></div>
+<h2>Roles</h2><div class="wrap"><table><thead><tr><th>Role</th><th>Colour</th><th>Name colour</th><th>Players</th><th>May</th><th></th></tr></thead><tbody id="rl"></tbody></table></div>
 <h2>Players with roles</h2><div class="wrap"><table><thead><tr><th>Key</th><th>Role</th><th>Last name</th><th>Online</th><th></th></tr></thead><tbody id="rm"></tbody></table></div></section>
 
 <section class="tab" id="t-world"><div class="cards" id="worldcards"></div>
@@ -323,6 +323,8 @@ const CMDS=[
 ['Roles','roles','List roles and the players that have them',[]],
 ['Roles','role define','Create or change a role and its colours',[['name','Role name','text'],['rgb','Role colour','color'],['name_rgb','Name colour (optional)','text',1]]],
 ['Roles','role delete','Delete a role (its players show as members)',[['name','Role','role']],1],
+['Roles','role allow','Let a role do something in plugins (see the plugin for the name)',[['role','Role, or member for everyone','role'],['permission','Permission, like jobs.post or jobs.*','text']]],
+['Roles','role disallow','Take a permission away again',[['role','Role, or member for everyone','role'],['permission','Permission','text']]],
 ['Roles','role set','Give a player (online id or key id) a role; none removes it',[['who','Player id or key','player'],['role','Role (or none)','role'],['name_rgb','Name colour #rrggbb (optional)','text',1]]],
 ['World','time','Set the shared time of day now',[['t','Time','time']]],
 ['World','weather','Show the weather and the next roll',[]],
@@ -367,11 +369,12 @@ function renderMod(){const bl=$('bl');bl.replaceChildren();if(!S.bans.length)emp
  const ml=$('ml');ml.replaceChildren();if(!S.mutes.length)empty(ml,4,'Nobody is muted');
  for(const m of S.mutes)
   ml.append(el('tr',null,td(m.name),td(el('span',{class:'mono'},m.who)),tdn(m.left_s?dur(m.left_s):'until unmuted'),td(btn('Unmute',()=>run('unmute '+m.who)))));
- const rl=$('rl');rl.replaceChildren();if(!S.roles.roles.length)empty(rl,5,'No roles (Commands → role define)');
+ const rl=$('rl');rl.replaceChildren();if(!S.roles.roles.length)empty(rl,6,'No roles (Commands → role define)');
  for(const r of S.roles.roles){const n=S.roles.members.filter(m=>m.role.toLowerCase()===r.name.toLowerCase()).length;
   rl.append(el('tr',null,td(el('span',{style:'color:'+r.rgb+';font-weight:600'},r.name)),td(el('span',{class:'sw',style:'background:'+r.rgb}),r.rgb),
-   td(r.name_rgb?[el('span',{class:'sw',style:'background:'+r.name_rgb}),r.name_rgb]:el('span',{class:'mut'},'default')),tdn(n),
+   td(r.name_rgb?[el('span',{class:'sw',style:'background:'+r.name_rgb}),r.name_rgb]:el('span',{class:'mut'},'default')),tdn(n),td(r.may.join(', ')||'—'),
    td(r.synced?el('span',{class:'mut'},'synced'):btn('Delete',()=>{if(confirm('Delete role '+r.name+'?'))run('role delete '+r.name)},'d'))))}
+ if(S.roles.everyone_may.length)rl.append(el('tr',null,td(el('span',{class:'mut'},'everyone')),td(''),td(''),td(''),td(S.roles.everyone_may.join(', ')),td('')));
  const rm=$('rm');rm.replaceChildren();if(!S.roles.members.length)empty(rm,5,'Nobody has a role');
  for(const m of S.roles.members)rm.append(el('tr',null,td(el('span',{class:'mono'},m.key)),td(m.role),td(m.note||'—'),
   td(m.online?badge('online #'+m.online,'ok'):el('span',{class:'mut'},'offline')),td(m.synced?el('span',{class:'mut'},'synced'):btn('Remove role',()=>{if(confirm('Remove '+(m.note||m.key)+'\'s role?'))run('role set '+m.key+' none')}))))}

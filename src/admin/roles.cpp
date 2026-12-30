@@ -5,6 +5,7 @@
 #include <ctype.h>
 #include <string.h>
 #include <map>
+#include <set>
 
 #include "../server.h"
 #include "hex.h"
@@ -19,10 +20,12 @@
 // Roles live in <layouts>\_roles.txt (editable by hand while the server is down; the commands below save it):
 //   role <name> <#rrggbb role colour> [<#rrggbb name colour>]
 //   player <key_id> <role> [<#rrggbb name colour>|-] [note: last name seen]
+//   allow <role|member> <permission>      what p:can(permission) says yes to; member = every player, jobs.* = all under jobs, * = all
 // <layouts>\_roles_synced.txt has the same lines and is written by something else (tools/linux/roles_sync.sh). It is only read,
-// again whenever it changes. _roles.txt wins where both have the same key or role name.
+// again whenever it changes. _roles.txt wins where both have the same key or role name; permissions of both count.
 // Admin commands (server_cmd.txt): roles | role define <name> <#rgb> [#name_rgb] | role delete <name>
 //                                  | role set <player id|key_id> <role|none> [#name_rgb]
+//                                  | role allow <role|member> <permission> | role disallow <role|member> <permission>
 struct role_def {
     std::string name;
     uint32_t rgb, name_rgb;  // name_rgb NAME_RGB_DEFAULT = white
@@ -35,6 +38,8 @@ static std::vector<role_def> g_roles;
 static std::map<std::string, role_member> g_members;  // key_id ->
 static std::vector<role_def> g_synced_roles;           // _roles_synced.txt
 static std::map<std::string, role_member> g_synced_members;
+using role_grants = std::map<std::string, std::set<std::string>>;  // lower-case role name (or "member") -> permissions
+static role_grants g_grants, g_synced_grants;
 
 static std::string roles_path() { return g_layout_dir + OT_SLASH "_roles.txt"; }
 static bool parse_rgb(const char *text, uint32_t *out) {
@@ -56,6 +61,27 @@ static bool role_name_ok(const std::string &name) {
     for (unsigned char c : name)
         if (!isalnum(c) && c != '_' && c != '-') return false;
     return true;
+}
+static std::string lower(std::string text) {
+    for (auto &c : text) c = (char)tolower((unsigned char)c);
+    return text;
+}
+bool permission_ok(const std::string &permission) {  // a.b.c in lower case
+    if (permission.empty() || permission.size() > 48 || permission.front() == '.' || permission.back() == '.' || permission.find("..") != std::string::npos) return false;
+    for (unsigned char c : permission)
+        if (!(c >= 'a' && c <= 'z') && !isdigit(c) && c != '_' && c != '-' && c != '.') return false;
+    return true;
+}
+static bool grant_ok(const std::string &grant) {  // a permission, "*", or "jobs.*"
+    return grant == "*" || permission_ok(grant.size() > 2 && !grant.compare(grant.size() - 2, 2, ".*") ? grant.substr(0, grant.size() - 2) : grant);
+}
+// The grant of this role that covers the permission, "" = none.
+static std::string granted_by(const role_grants &grants, const std::string &role, const std::string &permission) {
+    auto found = grants.find(lower(role));
+    if (found == grants.end()) return "";
+    for (auto &grant : found->second)
+        if (grant == "*" || grant == permission || (grant.back() == '*' && !permission.compare(0, grant.size() - 1, grant, 0, grant.size() - 1))) return grant;
+    return "";
 }
 static role_def *find_in(std::vector<role_def> &roles, const std::string &name) {
     for (auto &role : roles)
@@ -85,6 +111,7 @@ static void roles_save() {
     fprintf(out, "# opentruck roles v1 (docs/04 \"Player keys and roles\")\n");
     fprintf(out, "# role <name> <#rrggbb role colour> [<#rrggbb name colour>]\n");
     fprintf(out, "# player <key_id> <role> [<#rrggbb name colour>|-] [note]\n");
+    fprintf(out, "# allow <role|member> <permission>\n");
     for (auto &role : g_roles)
         fprintf(out, "role %s %s%s%s\n", role.name.c_str(), rgb_str(role.rgb).c_str(),
                 role.name_rgb == otp::NAME_RGB_DEFAULT ? "" : " ",
@@ -93,6 +120,8 @@ static void roles_save() {
         fprintf(out, "player %s %s %s %s\n", member.first.c_str(), member.second.role.c_str(),
                 member.second.name_rgb == otp::NAME_RGB_DEFAULT ? "-" : rgb_str(member.second.name_rgb).c_str(),
                 member.second.note.c_str());
+    for (auto &entry : g_grants)
+        for (auto &grant : entry.second) fprintf(out, "allow %s %s\n", entry.first.c_str(), grant.c_str());
     bool ok = !ferror(out);
     fclose(out);
     if (!ok || !MoveFileExA(tmp.c_str(), roles_path().c_str(), MOVEFILE_REPLACE_EXISTING)) {
@@ -100,7 +129,7 @@ static void roles_save() {
         DeleteFileA(tmp.c_str());
     }
 }
-static void read_roles(FILE *in, std::vector<role_def> &roles, std::map<std::string, role_member> &members) {
+static void read_roles(FILE *in, std::vector<role_def> &roles, std::map<std::string, role_member> &members, role_grants &grants) {
     char line[512];
     int line_no = 0;
     while (fgets(line, sizeof line, in)) {
@@ -127,6 +156,10 @@ static void read_roles(FILE *in, std::vector<role_def> &roles, std::map<std::str
             }
             if (count >= 4 && note_at) member.note = line + note_at;
             members[words[1]] = member;
+        } else if (count == 3 && !strcmp(words[0], "allow")) {
+            std::string role = lower(words[1]), grant = lower(words[2]);
+            if ((role == "member" || role_name_ok(role)) && grant_ok(grant)) grants[role].insert(grant);
+            else log_line("roles: line %d ignored (allow <role|member> <permission>)", line_no);
         } else {
             log_line("roles: line %d ignored", line_no);
         }
@@ -134,7 +167,7 @@ static void read_roles(FILE *in, std::vector<role_def> &roles, std::map<std::str
 }
 void roles_load() {
     if (FILE *in = fopen(roles_path().c_str(), "r")) {
-        read_roles(in, g_roles, g_members);
+        read_roles(in, g_roles, g_members, g_grants);
         fclose(in);
         log_line("roles: %zu roles, %zu players from %s", g_roles.size(), g_members.size(), roles_path().c_str());
     }
@@ -175,6 +208,12 @@ const char *role_of(const player_slot &player) {
     const role_def *role = member ? known_role(member->role) : nullptr;
     return role ? role->name.c_str() : "";
 }
+bool player_can(const player_slot &player, const std::string &permission) {
+    for (const char *role : {"member", role_of(player)})
+        for (auto *grants : {&g_grants, &g_synced_grants})
+            if (*role && !granted_by(*grants, role, permission).empty()) return true;
+    return false;
+}
 void roles_tick() {
     static uint64_t s_next_ms;
     static std::string s_text;
@@ -192,7 +231,8 @@ void roles_tick() {
         s_text = text;
         g_synced_roles.clear();
         g_synced_members.clear();
-        if (in) read_roles(in, g_synced_roles, g_synced_members);
+        g_synced_grants.clear();
+        if (in) read_roles(in, g_synced_roles, g_synced_members, g_synced_grants);
         log_line("roles: %zu roles, %zu players synced", g_synced_roles.size(), g_synced_members.size());
         for (auto &player : g_players)
             if (player.used && !player.key_id.empty()) broadcast_role(player);
@@ -273,6 +313,12 @@ void role_cmd(const char *line) {
         for (auto &member : g_synced_members)
             log_line("  player %s %s '%s' (synced%s)", member.first.c_str(), member.second.role.c_str(), member.second.note.c_str(),
                      g_members.count(member.first) ? ", but _roles.txt wins" : "");
+        for (auto *grants : {&g_grants, &g_synced_grants})
+            for (auto &entry : *grants) {
+                std::string list;
+                for (auto &grant : entry.second) list += " " + grant;
+                log_line("  %s may:%s%s", entry.first == "member" ? "everyone" : entry.first.c_str(), list.c_str(), grants == &g_synced_grants ? " (synced)" : "");
+            }
         return;
     }
     if (count >= 4 && !strcmp(words[1], "define")) {
@@ -297,6 +343,7 @@ void role_cmd(const char *line) {
         for (size_t i = 0; i < g_roles.size(); i++)
             if (!_stricmp(g_roles[i].name.c_str(), words[2])) {
                 g_roles.erase(g_roles.begin() + i);
+                g_grants.erase(lower(words[2]));  // a new role with this name starts without any
                 roles_save();
                 log_line("role %s deleted (its players show as members until it is defined again)", words[2]);
                 for (auto &player : g_players)
@@ -304,6 +351,34 @@ void role_cmd(const char *line) {
                 return;
             }
         log_line("cmd: no role '%s'", words[2]);
+        return;
+    }
+    bool allow = !strcmp(words[1], "allow");
+    if (count == 4 && (allow || !strcmp(words[1], "disallow"))) {
+        std::string role = lower(words[2]), grant = lower(words[3]);
+        if (!grant_ok(grant)) {
+            log_line("cmd: a permission is like jobs.post: a-z 0-9 _ - and dots, up to 48 characters. jobs.* and * work too");
+            return;
+        }
+        if (allow && role != "member" && !known_role(role)) {
+            log_line("cmd: no role '%s' (role define <name> <#rrggbb> first, or use member for everyone)", words[2]);
+            return;
+        }
+        const char *who = role == "member" ? "everyone" : role.c_str();
+        if (allow) g_grants[role].insert(grant);
+        else {
+            auto found = g_grants.find(role);
+            if (found == g_grants.end() || !found->second.erase(grant)) {
+                log_line("cmd: %s doesn't have '%s'%s, `roles` lists what they may do", who, grant.c_str(),
+                         !granted_by(g_synced_grants, role, grant).empty() ? " here, but the synced list gives it" : "");
+                return;
+            }
+            if (found->second.empty()) g_grants.erase(found);
+        }
+        roles_save();
+        std::string still = allow ? "" : granted_by(g_grants, role, grant);
+        if (!allow && still.empty()) still = granted_by(g_synced_grants, role, grant);
+        log_line("role %s: %s %s%s", who, allow ? "may" : "lost", grant.c_str(), still.empty() ? "" : (", but still has it from " + still).c_str());
         return;
     }
     if (count >= 4 && !strcmp(words[1], "set")) {
@@ -349,17 +424,25 @@ void role_cmd(const char *line) {
         return;
     }
     log_line("cmd: usage: roles | role define <name> <#rgb> [#name_rgb] | role delete <name> | role set <player id|key> "
-             "<role|none> [#name_rgb]");
+             "<role|none> [#name_rgb] | role allow|disallow <role|member> <permission>");
 }
 
 
+static std::string grants_json(const std::string &role) {
+    std::set<std::string> all;
+    for (auto *grants : {&g_grants, &g_synced_grants})
+        if (auto found = grants->find(lower(role)); found != grants->end()) all.insert(found->second.begin(), found->second.end());
+    std::string json = "[";
+    for (auto &grant : all) json += (json.size() > 1 ? "," : "") + json_str(grant);
+    return json + "]";
+}
 std::string roles_json() {
     std::string json = "{\"roles\":[";
     bool first = true;
     auto add_role = [&](const role_def &role, bool synced) {
         json += std::string(first ? "" : ",") + "{\"name\":" + json_str(role.name) + ",\"rgb\":" + json_str(rgb_str(role.rgb)) +
                 ",\"name_rgb\":" + json_str(role.name_rgb == otp::NAME_RGB_DEFAULT ? "" : rgb_str(role.name_rgb)) +
-                ",\"synced\":" + (synced ? "true" : "false") + "}";
+                ",\"may\":" + grants_json(role.name) + ",\"synced\":" + (synced ? "true" : "false") + "}";
         first = false;
     };
     for (auto &role : g_roles) add_role(role, false);
@@ -379,5 +462,5 @@ std::string roles_json() {
     for (auto &member : g_members) add_member(member, false);
     for (auto &member : g_synced_members)
         if (!g_members.count(member.first)) add_member(member, true);
-    return json + "]}";
+    return json + "],\"everyone_may\":" + grants_json("member") + "}";
 }
