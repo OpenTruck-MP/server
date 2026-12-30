@@ -60,7 +60,7 @@ static std::vector<option> option_table(server_options *o) {
         {"description", "one line, up to 120 bytes", [](const std::string &v) { return info_set_description(v.c_str()); }},
         {"mode", "none|freeroam|convoy|company|roleplay", [](const std::string &v) { return info_set_mode(v.c_str()); }},
         {"game", "ats|ets2", [](const std::string &v) { const games::game_t *game = games::find(v.c_str()); return game && (g_game = game->id, true); }},
-        {"auth", "required|optional", [](const std::string &v) { return g_auth_required = v == "required", g_auth_required || v == "optional"; }},
+        {"auth", "required|optional|secure", [](const std::string &v) { return g_secure_only = v == "secure", g_auth_required = v != "optional", g_secure_only || v == "required" || v == "optional"; }},
         {"allowlist", "on|off", [](const std::string &v) { return on_off(v, &g_allowlist_on); }},
         {"guest-hours", "0..1000, 0 = off", [](const std::string &v) { return number(v, 0, 1000, &g_guest_hours); }},
         {"zones-on-map", "on|off", [](const std::string &v) { return on_off(v, &g_zones_on_map); }},
@@ -119,8 +119,9 @@ static void usage() {
            "             player's own unsynced traffic, plus the phase-1 owner relay, docs/09) or auto (local while no\n"
            "             other player is within 1500 m, off until they are all over 2000 m away; no relay) or shared\n"
            "             (local, and every player sends its own cars; convoy's spawn rule between players, docs/09)\n"
-           "                        [--auth required|optional] [--allowlist on|off] [--password text] [--max-per-ip 8] [--guest-hours 0] [--prop-roles owner,admin]\n"
-           "  --auth: required (default): players without a player key are refused; optional lets them in\n"
+           "                        [--auth required|optional|secure] [--allowlist on|off] [--password text] [--max-per-ip 8] [--guest-hours 0] [--prop-roles owner,admin]\n"
+           "  --auth: required (default): players without a player key are refused; optional lets them in;\n"
+           "          secure = only the new login, which players from before it can't do\n"
            "  --allowlist: on = only the player keys in _allowlist.txt get in (add them with `allow <key> [name]`)\n"
            "  --password: players have to type this to join (needs a client that knows passwords and --auth required)\n"
            "  --max-per-ip: how many players may join from one address (0 = no limit)\n"
@@ -269,7 +270,7 @@ int options_parse(int argc, char **argv, server_options *out) {
             return 2;
         }
     if ((g_allowlist_on || password_on()) && !g_auth_required) {
-        printf("%s needs --auth required\n", g_allowlist_on ? "--allowlist on" : "--password");
+        printf("%s needs --auth required or secure\n", g_allowlist_on ? "--allowlist on" : "--password");
         return 2;
     }
     if (made) out->note = "config: made " + path + ", your settings go in there";

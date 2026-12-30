@@ -1,5 +1,6 @@
 // Server password (--password, docs/04 "Server password"). The check itself is shared/password.h: we send a salt with the key
 // challenge and the client's AUTH_PROOF ends with a proof that it knows the password. Wrong ones are counted per address.
+#include <stdio.h>
 #include <string.h>
 
 #include <map>
@@ -9,7 +10,7 @@
 #include "password.h"
 
 static bool g_on = false;
-static uint8_t g_salt[otp::AUTH_SALT_SIZE], g_key[password::KEY_SIZE];  // the password itself isn't kept
+static uint8_t g_salt[otp::AUTH_SALT_SIZE], g_key[password::KEY_SIZE], g_secure_key[password::KEY_SIZE];  // the password itself isn't kept
 
 namespace {
 constexpr int MAX_WRONG = 5;
@@ -37,6 +38,7 @@ bool password_set(const std::string &text) {
         memcpy(g_salt + i, &random, 4);
     }
     password::make_key(text, g_salt, g_key);
+    password::make_key(text, g_salt, g_secure_key, password::SECURE_KB, password::SECURE_PASSES);
     g_on = true;
     return true;
 }
@@ -55,20 +57,21 @@ bool password_join_ok(const sockaddr_in &from, uint8_t join_flags, uint8_t *code
     *reason = locked_text(ip_str(from));
     return false;
 }
-bool password_proof_ok(const player_slot &player, const uint8_t *body, int body_len, std::string *reason) {
+bool password_proof_ok(const sockaddr_in &from, const uint8_t challenge[32], const uint8_t player_key[32], const uint8_t *proof, bool secure,
+                       std::string *reason) {
     if (!g_on) return true;
-    std::string ip = ip_str(player.addr);
+    std::string ip = ip_str(from);
     if (locked(ip)) {  // several were waiting at the same time
         *reason = locked_text(ip);
         return false;
     }
-    if (body_len < (int)sizeof(otp::auth_proof_body) + otp::AUTH_PASSWORD_SIZE) {
+    if (!proof) {
         *reason = "This server has a password.";
         return false;
     }
     uint8_t want[otp::AUTH_PASSWORD_SIZE];
-    password::make_proof(g_key, player.challenge, body, want);  // body starts with the player key
-    if (!crypto_verify32(want, body + sizeof(otp::auth_proof_body))) return true;
+    password::make_proof(secure ? g_secure_key : g_key, challenge, player_key, want);
+    if (!crypto_verify32(want, proof)) return true;
     attempts &tries = g_attempts[ip];
     if (now_ms() >= tries.until_ms) tries.wrong = 0;
     tries.wrong++;
@@ -86,8 +89,11 @@ void password_tick() {
 
 int password_key_print(const char *text, const char *salt_hex) {  // tools/password_test.py: Python has no Argon2
     uint8_t salt[otp::AUTH_SALT_SIZE], key[password::KEY_SIZE];
-    if (strlen(salt_hex) != sizeof salt * 2 || !hex::decode(salt_hex, sizeof salt, salt)) return 2;
-    password::make_key(text, salt, key);
+    unsigned kb = password::OLD_KB, passes = password::OLD_PASSES;  // or <salt>:<kb>:<passes>
+    std::string digits(salt_hex, strcspn(salt_hex, ":"));
+    if (digits.size() != sizeof salt * 2 || !hex::decode(digits.c_str(), sizeof salt, salt)) return 2;
+    if (salt_hex[digits.size()] && (sscanf(salt_hex + digits.size(), ":%u:%u", &kb, &passes) != 2 || kb < 8 || kb > password::MAX_KB || !passes)) return 2;
+    password::make_key(text, salt, key, kb, passes);
     for (uint8_t byte : key) printf("%02x", byte);
     return 0;
 }

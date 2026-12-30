@@ -1,21 +1,32 @@
 // Bodies of plat.h's portable helpers (Windows API or POSIX).
-#ifdef _WIN32
-#define _CRT_RAND_S
-#endif
 #include "plat.h"
 
+#include <stdio.h>
 #include <string.h>
 #include <string>
 
 #ifdef _WIN32
 #include <psapi.h>
 #include <bcrypt.h>
+#include <sddl.h>
 #pragma comment(lib, "bcrypt")
+#pragma comment(lib, "advapi32")
 
-uint32_t plat_random_u32() {
-    unsigned random = 0;
-    rand_s(&random);
-    return random;
+static bool random_bytes(void *out, size_t size) { return BCryptGenRandom(nullptr, (PUCHAR)out, (ULONG)size, BCRYPT_USE_SYSTEM_PREFERRED_RNG) >= 0; }
+bool plat_write_secret(const std::string &path, const std::string &text) {
+    SECURITY_ATTRIBUTES security = {sizeof security, nullptr, FALSE};
+    // nothing inherited from the folder: only the account the server runs as, administrators and Windows itself
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorA("D:P(A;;FA;;;OW)(A;;FA;;;BA)(A;;FA;;;SY)", SDDL_REVISION_1,
+                                                              &security.lpSecurityDescriptor, nullptr))
+        return false;
+    HANDLE file = CreateFileA(path.c_str(), GENERIC_WRITE, 0, &security, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    LocalFree(security.lpSecurityDescriptor);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    DWORD written = 0;
+    bool ok = WriteFile(file, text.data(), (DWORD)text.size(), &written, nullptr) && written == text.size() && FlushFileBuffers(file);
+    CloseHandle(file);
+    if (!ok) DeleteFileA(path.c_str());
+    return ok;
 }
 long long plat_unix_ms() {
     FILETIME now;
@@ -63,10 +74,22 @@ void plat_on_quit(void (*handler)()) {
 #include <sys/random.h>
 #include <sys/resource.h>
 
-uint32_t plat_random_u32() {
-    uint32_t random = 0;
-    if (getrandom(&random, sizeof random, 0) != (ssize_t)sizeof random) random = (uint32_t)GetTickCount64() * 2654435761u;
-    return random;
+static bool random_bytes(void *out, size_t size) {
+    for (size_t have = 0; have < size;) {
+        ssize_t got = getrandom((char *)out + have, size - have, 0);
+        if (got < 0 && errno == EINTR) continue;
+        if (got <= 0) return false;
+        have += (size_t)got;
+    }
+    return true;
+}
+bool plat_write_secret(const std::string &path, const std::string &text) {
+    int file = open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
+    if (file < 0) return false;
+    bool ok = write(file, text.data(), text.size()) == (ssize_t)text.size() && !fsync(file);
+    ok = !close(file) && ok;
+    if (!ok) unlink(path.c_str());
+    return ok;
 }
 long long plat_unix_ms() {
     timespec ts;
@@ -149,6 +172,17 @@ void plat_on_quit(void (*handler)()) {
     signal(SIGPIPE, SIG_IGN);  // a closed admin-page socket must not kill the server
 }
 #endif
+
+void plat_random(void *out, size_t size) {
+    if (random_bytes(out, size)) return;
+    fprintf(stderr, "this system has no random numbers, so keys wouldn't be safe\n");
+    abort();
+}
+uint32_t plat_random_u32() {
+    uint32_t random;
+    plat_random(&random, sizeof random);
+    return random;
+}
 
 std::string plat_utf8_path(const std::string &path) {  // SQLite wants UTF-8, our Windows paths are in the ANSI code page
 #ifdef _WIN32

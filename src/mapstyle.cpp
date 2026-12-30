@@ -15,8 +15,8 @@ struct map_style {
 static std::vector<map_style> g_styles;  // only non-default players
 
 void send_map_style(const sockaddr_in &to) {
-    uint8_t body[1 + sizeof(otp::map_style_entry) * otp::MAX_MAP_STYLES];
-    int count = (int)std::min<size_t>(g_styles.size(), otp::MAX_MAP_STYLES);
+    uint8_t body[1 + sizeof(otp::map_style_entry) * otp::SEND_MAP_STYLES];
+    int count = (int)std::min<size_t>(g_styles.size(), otp::SEND_MAP_STYLES);
     body[0] = (uint8_t)count;
     for (int i = 0; i < count; i++) {
         const map_style &style = g_styles[i];
@@ -60,7 +60,7 @@ static bool set(const player_slot &player, const std::string &plugin, const bool
     map_style *style = find(player.id);
     if (!style) {
         if ((hidden && !*hidden) || (has_color && !*has_color)) return true;  // already default
-        if (g_styles.size() >= (size_t)otp::MAX_MAP_STYLES) return false;
+        if (g_styles.size() >= (size_t)otp::SEND_MAP_STYLES) return false;
         g_styles.push_back({player.id, false, false, 0, plugin});
         style = &g_styles.back();
     }

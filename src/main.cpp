@@ -145,6 +145,7 @@ static void server_cmd(const char *line, const char *by) {
     if (playtime_cmd(line)) return;  // playtime [<id or key>] | trust|untrust <id or key>
     if (money_cmd(line)) return;  // money [<id or key>] | money add|set <id or key> <amount>
     if (allowlist_cmd(line)) return;  // allow [<id or key> [name]] | disallow <id or key>
+    if (secure_cmd(line)) return;  // secure | secure forget <key>
     if (webapi_cmd(line)) return;  // api | api add <name> <rights> | api remove <name>
     if (rules_cmd(line)) return;  // rules | rule <name> <value>
     if (shared_bans_cmd(line)) return;  // banlist ...
@@ -259,7 +260,7 @@ static void server_cmd(const char *line, const char *by) {
         log_line("time runs at rate %.2f (a day takes %.1f real hours); --rate keeps it across restarts", rate, 24.0 / rate);
     } else {
         log_line("cmd: unknown '%s' (job post|remove|list, time HH:MM, rate [n], kick, ban, unban, bans, allow [<id|key> [name]], disallow <id|key>, players, plugin list|reload|unload, update [all|<id|name>] "
-                 "[build], say <text>, mute <id> [min], unmute <id|key|ip>, mutes, modlog [text], reports [all], report <n>, report close <n> [note], weather, zones, zone, rules, rule, roles, role, hz)",
+                 "[build], say <text>, mute <id> [min], unmute <id|key|ip>, mutes, modlog [text], reports [all], report <n>, report close <n> [note], weather, zones, zone, rules, rule, roles, role, secure, hz)",
                  line);
     }
 }
@@ -336,7 +337,7 @@ void on_packet(const sockaddr_in &from, uint8_t *packet, int len) {
     }
     const uint8_t *body = packet + otp::HEADER_SIZE;
     int body_len = len - otp::HEADER_SIZE;
-    if ((header.type == otp::JOIN || header.type == otp::INFO_REQ) && !stranger_allowed(from)) return;
+    if ((header.type == otp::JOIN || header.type == otp::INFO_REQ || header.type == otp::SECURE_AUTH) && !stranger_allowed(from)) return;
     if (header.type == otp::JOIN) {
         on_join(from, body, body_len);
         return;
@@ -344,6 +345,15 @@ void on_packet(const sockaddr_in &from, uint8_t *packet, int len) {
     if (header.type == otp::INFO_REQ) {
         on_info_req(from, body, body_len);
         return;
+    }
+    if (header.type == otp::SECURE_AUTH) {
+        on_secure_auth(from, body, body_len);
+        return;
+    }
+    if (int opened = secure_open(from, packet, len); opened >= 0) {  // only what this address sealed counts
+        if (!opened || !otp::read_header(packet, opened, &header)) return;
+        len = opened;
+        body_len = len - otp::HEADER_SIZE;
     }
     player_slot *sender = find_player_by_addr(from);
     if (!sender && on_waiting_packet(from, packet, len)) return;
@@ -478,6 +488,7 @@ int main(int argc, char **argv) {
     shared_bans_load();
     roles_load();
     allowlist_load();
+    if (!secure_start()) return 1;
     prop_models_load();
     if (password_on()) log_line("password: on, only opentruck clients that know passwords can join");
     mutes_load();
@@ -548,6 +559,7 @@ int main(int argc, char **argv) {
                     send_challenge(player);  // UDP: until a proof
             }
             waiting_tick();
+            secure_tick();
             bans_tick();
             shared_bans_tick();
             roles_tick();

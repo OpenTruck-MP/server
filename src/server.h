@@ -60,6 +60,7 @@ struct player_slot {
     bool have_challenge = false;
     int challenges_sent = 0;
     uint64_t last_challenge_ms = 0;
+    bool secure = false;  // came in through the secure login: its packets are sealed
     std::string key_id;  // 16 hex digits once AUTH_PROOF checked out; empty = no key (only under --auth optional)
     struct prop_request {
         uint32_t request, prop;  // prop 0 = refused
@@ -74,10 +75,14 @@ static inline bool same_addr(const sockaddr_in &a, const sockaddr_in &b) {
 }
 
 extern uint64_t g_net_out_packets, g_net_out_bytes, g_net_in_packets, g_net_in_bytes;  // admin/activity.cpp
-static inline void send_raw(const sockaddr_in &to, const uint8_t *packet, int len) {
+static inline void send_plain(const sockaddr_in &to, const uint8_t *packet, int len) {  // without a seal: send_raw decides that
     g_net_out_packets++;
     g_net_out_bytes += (uint64_t)len;
     sendto(g_udp_socket, (const char *)packet, len, 0, (const sockaddr *)&to, sizeof to);
+}
+bool secure_send(const sockaddr_in &to, const uint8_t *packet, int len);  // false: no secure session at that address
+static inline void send_raw(const sockaddr_in &to, const uint8_t *packet, int len) {
+    if (!secure_send(to, packet, len)) send_plain(to, packet, len);
 }
 // A server-originated message about `about` (0 = none) with an optional body.
 static inline void send_msg(const sockaddr_in &to, uint8_t type, uint16_t about, const void *body = nullptr, int body_len = 0) {
@@ -377,7 +382,9 @@ bool password_set(const std::string &text);  // --password; false = not 1..64 pl
 bool password_on();
 const uint8_t *password_salt();              // goes out with the challenge
 bool password_join_ok(const sockaddr_in &from, uint8_t join_flags, uint8_t *code, std::string *reason);  // before the challenge
-bool password_proof_ok(const player_slot &player, const uint8_t *body, int body_len, std::string *reason);  // AUTH_PROOF, after key_proven
+// After the key is proven. proof null = they sent none. secure: made with the salt and strength of SECURE_HELLO
+bool password_proof_ok(const sockaddr_in &from, const uint8_t challenge[32], const uint8_t player_key[32], const uint8_t *proof, bool secure,
+                       std::string *reason);
 int password_key_print(const char *text, const char *salt_hex);  // --password-key, for tools/password_test.py
 void password_tick();                        // forgets old wrong tries
 
@@ -549,7 +556,36 @@ void plugins_pause(const player_slot &player, bool paused);  // SF_PAUSED change
 bool plugins_command(const player_slot &player, const std::string &cmd, const std::string &args);
 std::string plugins_command_help();  // "/x <help>, /y" for /help; "" = no plugin commands
 
+// ---- secure_login.cpp: the secure login (shared/secure.h) ----
+struct secure_player {  // who is logging in
+    uint32_t nonce;
+    std::string name;
+    uint8_t both[64];               // the transcript, its start is the challenge for the password
+    otp::secure_identity identity;  // checked
+};
+extern bool g_secure_only;                 // --auth secure
+bool secure_start();                       // this server's key, <layouts>/_server.key. false = can't go on
+bool secure_on();
+std::string secure_server_id();            // for people to compare, 32 hex digits
+bool secure_used_by(const std::string &key);  // the old login is closed for this player key
+struct plain_answers {                     // while it lives, this address gets its answers without a seal: it is logging in again
+    explicit plain_answers(const sockaddr_in &to);
+    ~plain_answers();
+    plain_answers(const plain_answers &) = delete;
+    sockaddr_in addr;
+};
+// A packet from an address with a session: its length without the seal, 0 = drop it, -1 = no session. A SPLIT comes out whole.
+int secure_open(const sockaddr_in &from, uint8_t *packet, int len);
+void secure_forget(const sockaddr_in &addr);
+void on_secure_join(const sockaddr_in &from, const uint8_t *body, int body_len, int secure_at, const secure_player &player);
+void on_secure_auth(const sockaddr_in &from, const uint8_t *body, int body_len);
+void secure_tick();
+bool secure_cmd(const char *line);         // secure ...; false = not ours
+
 // ---- players.cpp: sessions (docs/04) ----
+// The secure login checks out: lets them in (their session goes on when it's known), or gives the REFUSE body.
+std::vector<uint8_t> secure_proven(const sockaddr_in &from, const secure_player &player, const std::string &key);
+void welcome_again(const player_slot &player);
 void send_player_add(const sockaddr_in &to, const player_slot &player);
 player_slot *find_player_by_addr(const sockaddr_in &addr);
 void on_join(const sockaddr_in &from, const uint8_t *body, int body_len);

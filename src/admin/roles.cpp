@@ -285,6 +285,11 @@ void on_auth_proof(player_slot &player, const uint8_t *body, int body_len) {
         send_role(player.addr, player);
         return;
     }
+    if (secure_used_by(player.key_id)) {
+        log_line("player %u '%s' key %s uses the secure login here, this was the old one", player.id, player.name.c_str(), player.key_id.c_str());
+        kick_player(player, otp::RM_KICKED, "This player key uses the new login here, the old one is closed for it. Update opentruck.");
+        return;
+    }
     if (const ban_entry *ban = ban_match("", "", player.key_id)) {
         log_line("player %u '%s' key %s is banned (#%u)", player.id, player.name.c_str(), player.key_id.c_str(), ban->id);
         kick_player(player, otp::RM_BANNED, ban_text(*ban));
