@@ -41,11 +41,13 @@ struct waiting_player {
     player_slot slot;
     std::vector<std::vector<uint8_t>> early;
     int proofs = 0;
+    bool moving = false;  // a session that is in already, joining from another address (core hot reload, new port)
 };
 static std::vector<waiting_player> g_waiting;
 constexpr size_t MAX_WAITING = 64, MAX_EARLY = 12;
 constexpr int MAX_PROOFS = 30;
 constexpr uint64_t PROOF_TIMEOUT_MS = 10000, CHALLENGE_AGAIN_MS = 500;
+constexpr uint64_t QUIET_MS = 3000;  // clients send something every second
 
 static bool id_in_use(uint16_t id) {
     for (auto &waiting : g_waiting)
@@ -112,6 +114,11 @@ static void refuse_text(const sockaddr_in &to, uint8_t code, const std::string &
     uint8_t refuse[2 + otp::MAX_SERVER_TEXT];
     send_msg(to, otp::REFUSE, 0, refuse, reason_body(refuse, code, reason));
 }
+static void refuse_full(const sockaddr_in &to) {
+    uint8_t reason = otp::RF_FULL;
+    send_msg(to, otp::REFUSE, 0, &reason, 1);
+    log_line("refused %s: full", addr_str(to));
+}
 static int sessions_from(const sockaddr_in &from) {
     int count = 0;
     for (auto &player : g_players) count += player.used && player.addr.sin_addr.s_addr == from.sin_addr.s_addr;
@@ -135,6 +142,23 @@ static void admit(player_slot &player) {
     if (!player.key_id.empty()) key_accepted(player);
     plugins_player_joined(player);
     webapi_joined(player);
+}
+// A session goes on at a new address once that address proved the same player key. The nonce alone isn't enough: it is sent
+// in the clear, so others may know it. False = refused.
+static bool move_session(player_slot &player, const waiting_player &waiting) {
+    const sockaddr_in &to = waiting.slot.addr;
+    if (waiting.slot.key_id != player.key_id) {
+        log_line("refused %s: key %s tried to take over player %u '%s'", addr_str(to), waiting.slot.key_id.c_str(), player.id,
+                 player.name.c_str());
+        refuse_text(to, otp::RF_KICKED, "that session belongs to another player");
+        return false;
+    }
+    log_line("player %u '%s' rejoined from %s (was %s)", player.id, player.name.c_str(), addr_str(to), addr_str(player.addr));
+    player.addr = to;
+    player.last_receive_ms = now_ms();
+    send_roster(player);
+    send_jobs(player);
+    return true;
 }
 bool on_waiting_packet(const sockaddr_in &from, uint8_t *packet, int len) {
     size_t at = 0;
@@ -162,6 +186,11 @@ bool on_waiting_packet(const sockaddr_in &from, uint8_t *packet, int len) {
         refuse_text(from, otp::RF_BANNED, ban_text(*ban));
         return true;
     }
+    if (player_slot *player = ready.moving ? find_player_by_nonce(ready.slot.nonce) : nullptr) {
+        if (move_session(*player, ready))
+            for (auto &early : ready.early) on_packet(from, early.data(), (int)early.size());
+        return true;
+    }
     std::string why;
     if (!password_proof_ok(ready.slot, packet + otp::HEADER_SIZE, len - otp::HEADER_SIZE, &why)) {
         log_line("refused %s '%s': %s", addr_str(from), ready.slot.name.c_str(), why.c_str());
@@ -181,9 +210,7 @@ bool on_waiting_packet(const sockaddr_in &from, uint8_t *packet, int len) {
         }
     player_slot *slot = free_slot();
     if (!slot) {
-        uint8_t reason = otp::RF_FULL;
-        send_msg(from, otp::REFUSE, 0, &reason, 1);
-        log_line("refused %s: full", addr_str(from));
+        refuse_full(from);
         return true;
     }
     *slot = std::move(ready.slot);
@@ -238,8 +265,8 @@ void on_join(const sockaddr_in &from, const uint8_t *body, int body_len) {
     if (const ban_entry *ban = ban_match(ip_str(from), name)) {
         uint8_t refuse[2 + otp::MAX_SERVER_TEXT];
         send_msg(from, otp::REFUSE, 0, refuse, reason_body(refuse, otp::RF_BANNED, ban_text(*ban)));
-        if (player_slot *player = find_player_by_nonce(join.nonce))  // (only after a ban edit by hand)
-            kick_player(*player, otp::RM_BANNED, ban_text(*ban));
+        player_slot *player = find_player_by_nonce(join.nonce);
+        if (player && same_addr(player->addr, from)) kick_player(*player, otp::RM_BANNED, ban_text(*ban));  // (after a ban edit by hand)
         log_line("refused %s '%s': banned (#%u)", addr_str(from), name.c_str(), ban->id);
         return;
     }
@@ -254,13 +281,13 @@ void on_join(const sockaddr_in &from, const uint8_t *body, int body_len) {
         }
     otp::welcome_body welcome = {g_state_hz, (uint16_t)otp::TIMEOUT_MS, (uint8_t)g_players.size()};
 
-    if (player_slot *player = find_player_by_nonce(join.nonce)) {  // retry, or the same client from a new port (core hot reload)
-        if (!same_addr(player->addr, from)) {
-            if (player_slot *stale = find_player_by_addr(from)) remove_player(*stale, otp::RM_REPLACED);
-            log_line("player %u '%s' rejoined from %s (was %s)", player->id, name.c_str(), addr_str(from),
-                     addr_str(player->addr));
-            player->addr = from;
-        }
+    player_slot *known = find_player_by_nonce(join.nonce), *here = find_player_by_addr(from);
+    if (here && here != known) {  // another session on this address. The sender may be faked, so only once that one went quiet
+        if (now_ms() - here->last_receive_ms < QUIET_MS) return;
+        remove_player(*here, otp::RM_REPLACED);
+    }
+    if (known && same_addr(known->addr, from)) {  // our WELCOME got lost
+        player_slot *player = known;
         player->last_receive_ms = now_ms();
         send_msg(from, otp::WELCOME, player->id, &welcome, sizeof welcome);
         if (player->key_id.empty()) send_challenge(*player);
@@ -268,8 +295,9 @@ void on_join(const sockaddr_in &from, const uint8_t *body, int body_len) {
         send_jobs(*player);
         return;
     }
+    if (known && known->key_id.empty()) return;  // nothing to prove it with (--auth optional): joins again after the timeout
     for (auto &waiting : g_waiting)
-        if (waiting.slot.nonce == join.nonce && same_addr(waiting.slot.addr, from)) {  // our WELCOME got lost
+        if ((g_auth_required || known) && waiting.slot.nonce == join.nonce && same_addr(waiting.slot.addr, from)) {  // the same
             send_msg(from, otp::WELCOME, waiting.slot.id, &welcome, sizeof welcome);
             send_challenge(waiting.slot);
             return;
@@ -278,6 +306,27 @@ void on_join(const sockaddr_in &from, const uint8_t *body, int body_len) {
         if (same_addr(g_waiting[i].slot.addr, from) ||
             (g_waiting[i].slot.nonce == join.nonce && g_waiting[i].slot.addr.sin_addr.s_addr == from.sin_addr.s_addr))
             g_waiting.erase(g_waiting.begin() + i);
+    if (g_waiting.size() >= MAX_WAITING && (g_auth_required || known)) {
+        refuse_full(from);
+        return;
+    }
+    if (g_max_per_ip && sessions_from(from) >= g_max_per_ip + (known ? 1 : 0)) {  // (a moving one counts twice until it moved)
+        refuse_text(from, otp::RF_KICKED, "too many players from your address");
+        log_line("refused %s '%s': %d sessions from this address", addr_str(from), name.c_str(), g_max_per_ip);
+        return;
+    }
+    player_slot joining;
+    joining.addr = from;
+    joining.nonce = join.nonce;
+    joining.last_receive_ms = joining.joined_ms = now_ms();
+    if (known) {  // from a new address: move_session() once the key is proven, until then the old one stays as it is
+        joining.id = known->id;
+        joining.name = known->name;
+        send_msg(from, otp::WELCOME, joining.id, &welcome, sizeof welcome);
+        send_challenge(joining);
+        g_waiting.push_back({joining, {}, 0, true});
+        return;
+    }
     uint8_t flags = body_len > game_at + 1 ? body[game_at + 1] : 0, code;
     std::string password_reason;
     if (!password_join_ok(from, flags, &code, &password_reason)) {
@@ -291,17 +340,9 @@ void on_join(const sockaddr_in &from, const uint8_t *body, int body_len) {
         send_msg(from, otp::REFUSE, 0, refuse, reason_body(refuse, otp::RF_KICKED, plugin_reason));
         return;
     }
-    if (player_slot *stale = find_player_by_addr(from)) remove_player(*stale, otp::RM_REPLACED);  // same socket, new session
-    if (g_max_per_ip && sessions_from(from) >= g_max_per_ip) {
-        refuse_text(from, otp::RF_KICKED, "too many players from your address");
-        log_line("refused %s '%s': %d sessions from this address", addr_str(from), name.c_str(), g_max_per_ip);
-        return;
-    }
     player_slot *slot = free_slot();
-    if (!slot || (g_auth_required && g_waiting.size() >= MAX_WAITING)) {
-        uint8_t reason = otp::RF_FULL;
-        send_msg(from, otp::REFUSE, 0, &reason, 1);
-        log_line("refused %s: full", addr_str(from));
+    if (!slot) {
+        refuse_full(from);
         return;
     }
     uint16_t id = take_sticky_id(ip_str(from), name);
@@ -312,16 +353,12 @@ void on_join(const sockaddr_in &from, const uint8_t *body, int body_len) {
         for (auto &recent : g_recent_ids) taken = taken || recent.id == id;
         if (taken) id = 0;
     }
-    player_slot joining;
     joining.id = id;
-    joining.addr = from;
-    joining.nonce = join.nonce;
     joining.name = name;
-    joining.last_receive_ms = joining.joined_ms = now_ms();
     send_msg(from, otp::WELCOME, id, &welcome, sizeof welcome);
     send_challenge(joining);
     if (g_auth_required) {
-        g_waiting.push_back({joining, {}, 0});
+        g_waiting.push_back({joining, {}, 0, false});
         return;
     }
     *slot = joining;

@@ -2,7 +2,7 @@
 """Offline test of what the server does with strangers (docs/04): the player key is required, sessions per IP, rate limits,
 prop roles, broken STATE numbers, bans that end, the allowlist, mutes after a restart. Stdlib only. Starts its own servers on 43101.. at the same time (about 15 s).
 
-  python -I tools/guard_test.py [server exe]
+  python -I tools/guard_test.py [server exe [test_moves ...]]
 
 Prints PASS/FAIL per check; exit code = failures.
 """
@@ -166,6 +166,104 @@ def test_auth():
         check(ghost.refusal() is not None and b'player key' in ghost.refusal(), 'no key: told why after 10 s')
     finally:
         srv.kill()
+
+
+def test_moves():
+    """A JOIN with a session's nonce from another address (docs/04 "Session rules")."""
+    srv, cmd = server(43110, roles='role Owner #ff0000\n')
+    srv2, _ = server(43111, '--auth', 'optional')
+    joined = lambda p: p.pump(1.5, PROP_LIST)
+
+    def rejoin(peer, name):  # no waiting for a proof
+        peer.send(JOIN, struct.pack('<IHB', peer.nonce, 1, len(name)) + name)
+
+    try:
+        watcher, v = Peer(43110, 'watcher', Key()), Peer(43110, 'victim', Key())
+        check(watcher.join() and v.join(), 'moves: two players join')
+        old = next(b for t, _, b in v.got if t == AUTH_CHALLENGE)
+        for what, key in (('without a key', None), ('with another key', Key())):
+            thief = Peer(43110, 'victim', key, v.nonce)
+            rejoin(thief, b'victim')
+            thief.pump(0.4)
+            thief.send(CHAT_SEND, struct.pack('<IB', 1, 5) + b'stole')
+            v.got.clear()
+            v.send(KEEPALIVE)
+            watcher.send(KEEPALIVE)
+            watcher.pump(0.3)
+            v.pump(1.2, KEEPALIVE)
+            check(not thief.has(PROP_LIST) and not any(b'stole' in b for _, _, b in watcher.got) and v.has(KEEPALIVE),
+                  f'moves: the nonce {what} takes nothing over')
+            if key:
+                check(thief.refusal() is not None, 'moves: another key is told no')
+            else:
+                thief.pump(0.8)
+                sent = sum(12 + len(b) for _, _, b in thief.got)
+                check(sent < 500, f'moves: an unproven address gets little ({sent} bytes)')
+        # the proof of an older challenge, sent again from elsewhere
+        replay = Peer(43110, 'victim', None, v.nonce)
+        rejoin(replay, b'victim')
+        replay.pump(0.3)
+        replay.send(AUTH_PROOF, v.key.proof(old))
+        check(not replay.pump(0.5, PROP_LIST), 'moves: an old proof does not work')
+        for who in (v, watcher):
+            who.send(KEEPALIVE)
+        moved = Peer(43110, 'victim', v.key, v.nonce)
+        watcher.got.clear()
+        rejoin(moved, b'victim')
+        check(joined(moved) and moved.id == v.id, 'moves: the same key takes its session along and keeps the id')
+        moved.send(CHAT_SEND, struct.pack('<IB', 7, 5) + b'still')
+        watcher.pump(0.5)
+        check(any(t == 0x61 and p == v.id and b'still' in b for t, p, b in watcher.got) and not watcher.has(PLAYER_REMOVE, v.id),
+              'moves: the others see no difference')
+        v.pump(0.1)  # what was on its way
+        v.got.clear()
+        v.pump(1.2)
+        check(not v.got, 'moves: the old address gets nothing more')
+
+        # a JOIN with another nonce that claims to come from a player's address
+        live = moved
+        live.nonce = 12345
+        live.got.clear()
+        rejoin(live, b'other')
+        watcher.got.clear()
+        live.send(KEEPALIVE)
+        watcher.send(KEEPALIVE)
+        watcher.pump(0.5)
+        live.pump(0.2)
+        check(not watcher.has(PLAYER_REMOVE) and not live.has(WELCOME), 'moves: a live session is not replaced from its own address')
+        for _ in range(4):
+            watcher.send(KEEPALIVE)
+            watcher.pump(0.8)
+        rejoin(live, b'other')
+        check(joined(live), 'moves: a quiet one is (same port, program started again)')
+        # a banned name with a player's nonce
+        command(cmd, 'ban name badguy')
+        for who in (watcher, live):
+            who.send(KEEPALIVE)
+        watcher.pump(0.1)  # what was on its way
+        watcher.got.clear()
+        rejoin(Peer(43110, 'badguy', None, live.nonce), b'badguy')
+        watcher.pump(0.5)
+        check(not watcher.has(PLAYER_REMOVE), 'moves: a banned name with their nonce kicks nobody')
+
+        # --auth optional: a session without a key can't move, one with a key can
+        plain, keyed = Peer(43111, 'plain'), Peer(43111, 'keyed', Key())
+        check(plain.join() and keyed.join(), 'optional keys: both join')
+        plain.send(KEEPALIVE)
+        thief = Peer(43111, 'plain', Key(), plain.nonce)
+        check(not thief.join(1) and not thief.has(WELCOME), "optional keys: a session without a key can't be taken over")
+        keyed.pump(0.3)
+        keyed.send(KEEPALIVE)
+        moved = Peer(43111, 'keyed', keyed.key, keyed.nonce)
+        check(moved.join() and moved.id == keyed.id, 'optional keys: one with a key can move')
+        end = time.monotonic() + 7
+        again = Peer(43111, 'plain', None, plain.nonce)
+        while time.monotonic() < end and not again.has(PROP_LIST):
+            again.join(1)
+        check(again.has(PROP_LIST), 'optional keys: without one it joins again after the timeout')
+    finally:
+        srv.kill()
+        srv2.kill()
 
 
 def test_limits():
@@ -420,7 +518,9 @@ def test_mutes():
         srv.kill()
 
 
-threads = [threading.Thread(target=t) for t in (test_auth, test_limits, test_props, test_bans, test_synced_roles, test_allowlist, test_mutes)]
+only = sys.argv[2:]  # names of the tests to run, default all
+threads = [threading.Thread(target=t) for t in (test_auth, test_moves, test_limits, test_props, test_bans, test_synced_roles, test_allowlist, test_mutes)
+           if not only or t.__name__ in only]
 crashed = []
 threading.excepthook = lambda e: (crashed.append(e), sys.__excepthook__(e.exc_type, e.exc_value, e.exc_traceback))
 for t in threads:
