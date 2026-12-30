@@ -9,6 +9,7 @@
 #include "lualib.h"
 
 #include "../server.h"
+#include "toml.h"
 
 namespace plugin_host {
 constexpr int API_VERSION = 1;
@@ -112,6 +113,7 @@ struct plugin {
     double cpu_ms = 0;
     uint64_t calls = 0;
     uint32_t generation = 0;  // +1 per load: async callbacks (raycast) from an older load are dropped
+    std::map<std::string, toml_value> settings;  // ot.settings
     bool client_only = false; // no server entry, only client/ code (bundle.cpp offers it while this is set)
 };
 
@@ -144,6 +146,10 @@ struct sub_fn {
     const char *type, *doc;
 };
 void add_table(lua_State *L, api_doc *doc, const char *name, const char *text, const sub_fn *fns, size_t count);
+
+// ---- settings.cpp: ot.settings ----
+bool settings_load(plugin &p, bool *enabled, std::string *err);  // *enabled only changes when the host's file says so
+void build_settings_api(lua_State *L, const plugin &p, api_doc *doc);  // the opentruck table is on top of the stack
 
 // ---- bundle.cpp: client plugin bundles (docs/18 "Client plugins") ----
 void bundles_rebuild(const std::vector<plugin *> &running);  // re-pack, and push the manifest to everyone when it changed

@@ -1,0 +1,7 @@
+# How many
+count = 3
+  name = "o\"ne" # after it
+
+# On or off
+loud = false
+words = ["a", "b"]

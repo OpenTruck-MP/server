@@ -531,6 +531,7 @@ void build_api(plugin &p, api_doc *doc) {
     build_store_api(L, doc);
     build_db_api(L, doc);
     build_money_api(L, doc);
+    build_settings_api(L, p, doc);
     lua_pushinteger(L, API_VERSION);
     lua_setfield(L, -2, "api");
     lua_newtable(L);

@@ -170,8 +170,10 @@ bool load(plugin &p) {
     if (api == toml.end() || api->second.kind != toml_value::NUMBER || api->second.number != API_VERSION)
         return fail("plugin.toml needs api = " + std::to_string(API_VERSION));
     auto enabled = toml.find("enabled");
-    if (enabled != toml.end() && enabled->second.kind == toml_value::BOOL && !enabled->second.flag) {
-        p.status = "off (enabled = false in plugin.toml)";
+    bool on = enabled == toml.end() || enabled->second.kind != toml_value::BOOL || enabled->second.flag, was_on = on;
+    if (!settings_load(p, &on, &err)) return fail(err);
+    if (!on) {
+        p.status = was_on ? "off (enabled = false in plugin_settings/" + p.id + ".toml)" : "off (enabled = false in plugin.toml)";
         log_line("plugins: %s %s", p.id.c_str(), p.status.c_str());
         return false;
     }
