@@ -83,6 +83,8 @@ class Player:
         path = f'/model/{model}.pmd'.encode()
         self.send(PROP_SET, PROP.pack(pid, x, 0, 50, 1, 0, 0, 0, 0, 0, ATTACHED if attach else 0, len(path)) + path + attach)
         self.pump(lambda: re.search(r'(prop \d+ (created|moved) by|prop refused|removed \()', text()[at:]), 3)
+        if re.search(r'prop \d+ (created|moved) by', text()[at:]):
+            self.pump(self.props, 2)  # a busy PC can take longer than the rest below
         self.pump(lambda: False, 0.15)
         return text()[at:]
 
