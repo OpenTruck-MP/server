@@ -57,6 +57,7 @@ try:
     go(players, 2.5)
     check(heard(b) == [(0, OFFER, a.id, 7, 0)], 'no answer: again after 2 s')
     b.send(HANDOVER, H.pack(DONE, a.id, 7, 55))
+    b.pump(0.15)  # an offer that was on its way
     a.cars, was = (), a.cars
     go(players, 3)
     done = (b.id, DONE, a.id, 7, 55)

@@ -45,8 +45,9 @@ def ask(port):
     token, proto, players, most, name_len = struct.unpack_from('<IHBBB', d, HDR.size)
     at = HDR.size + 9
     game, flags, mode, desc_len = d[at + name_len:at + name_len + 4]
-    text = d[at + name_len + 4:]
-    return {'ok': HDR.unpack_from(d)[2] == INFO and token == 0x1234 and proto == 1 and len(text) == desc_len, 'name': d[at:at + name_len].decode(),
+    end = at + name_len + 4 + desc_len
+    text, more = d[at + name_len + 4:end], d[end:]
+    return {'ok': HDR.unpack_from(d)[2] == INFO and token == 0x1234 and proto == 1 and len(text) == desc_len and len(more) == 4, 'name': d[at:at + name_len].decode(),
             'max': most, 'game': game, 'flags': flags, 'mode': mode, 'text': text.decode(), 'size': len(d)}
 
 
