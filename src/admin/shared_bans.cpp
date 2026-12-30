@@ -87,7 +87,7 @@ const ban_entry *shared_ban_match(const std::string &key) {
 static void remove_listed() {
     for (auto &player : g_players)
         if (player.used)
-            if (const ban_entry *ban = shared_ban_match(player.key_id)) {
+            if (const ban_entry *ban = ban_match("", "", player.key_id, player.login_key)) {
                 mod_log("ban list", player.name, player.key_id, ban->reason);
                 kick_player(player, otp::RM_BANNED, ban->reason);
             }

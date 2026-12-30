@@ -146,6 +146,7 @@ static void server_cmd(const char *line, const char *by) {
     if (money_cmd(line)) return;  // money [<id or key>] | money add|set <id or key> <amount>
     if (allowlist_cmd(line)) return;  // allow [<id or key> [name]] | disallow <id or key>
     if (secure_cmd(line)) return;  // secure | secure forget <key>
+    if (recovery_cmd(line)) return;  // recovery ...
     if (webapi_cmd(line)) return;  // api | api add <name> <rights> | api remove <name>
     if (rules_cmd(line)) return;  // rules | rule <name> <value>
     if (shared_bans_cmd(line)) return;  // banlist ...
@@ -366,6 +367,7 @@ void on_packet(const sockaddr_in &from, uint8_t *packet, int len) {
     switch (header.type) {
     case otp::LEAVE: remove_player(*sender, otp::RM_LEFT); break;
     case otp::KEEPALIVE: break;
+    case otp::RECOVERY_SET: on_recovery_set(*sender, body, body_len); break;
     case otp::AUTH_PROOF: on_auth_proof(*sender, body, body_len); break;
     case otp::CHAT_SEND: on_chat_send(*sender, body, body_len); break;
     case otp::STATE: {
@@ -488,7 +490,7 @@ int main(int argc, char **argv) {
     shared_bans_load();
     roles_load();
     allowlist_load();
-    if (!secure_start()) return 1;
+    if (!secure_start() || !recovery_load()) return 1;
     prop_models_load();
     if (password_on()) log_line("password: on, only opentruck clients that know passwords can join");
     mutes_load();

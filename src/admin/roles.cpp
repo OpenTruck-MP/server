@@ -97,8 +97,11 @@ static const role_member *member_of(const player_slot &player) {
     if (player.key_id.empty()) return nullptr;
     auto member = g_members.find(player.key_id);
     if (member != g_members.end()) return &member->second;
-    member = g_synced_members.find(player.key_id);
-    return member != g_synced_members.end() ? &member->second : nullptr;
+    for (auto &key : {player.key_id, player.login_key}) {  // whoever writes that file may only know the new key after a recovery
+        member = g_synced_members.find(key);
+        if (member != g_synced_members.end()) return &member->second;
+    }
+    return nullptr;
 }
 static void roles_save() {
     CreateDirectoryA(g_layout_dir.c_str(), NULL);
@@ -275,22 +278,26 @@ bool key_proven(player_slot &player, const uint8_t *body, int body_len) {
     crypto_blake2b(key_hash, sizeof key_hash, proof.key, sizeof proof.key);
     char key_id[17];
     hex::encode(key_hash, 8, key_id);
-    player.key_id = key_id;
+    player.login_key = key_id;
     return true;
 }
 void on_auth_proof(player_slot &player, const uint8_t *body, int body_len) {
-    std::string had = player.key_id;
+    std::string had = player.login_key, why;
     if (!key_proven(player, body, body_len)) return;
-    if (player.key_id == had) {  // a repeated proof
+    if (player.login_key == had) {  // a repeated proof
         send_role(player.addr, player);
         return;
     }
-    if (secure_used_by(player.key_id)) {
-        log_line("player %u '%s' key %s uses the secure login here, this was the old one", player.id, player.name.c_str(), player.key_id.c_str());
+    if (secure_used_by(player.login_key)) {
+        log_line("player %u '%s' key %s uses the secure login here, this was the old one", player.id, player.name.c_str(), player.login_key.c_str());
         kick_player(player, otp::RM_KICKED, "This player key uses the new login here, the old one is closed for it. Update opentruck.");
         return;
     }
-    if (const ban_entry *ban = ban_match("", "", player.key_id)) {
+    if (!recovery_login(player, &why)) {
+        kick_player(player, otp::RM_KICKED, why);
+        return;
+    }
+    if (const ban_entry *ban = ban_match("", "", player.key_id, player.login_key)) {
         log_line("player %u '%s' key %s is banned (#%u)", player.id, player.name.c_str(), player.key_id.c_str(), ban->id);
         kick_player(player, otp::RM_BANNED, ban_text(*ban));
         return;
@@ -304,7 +311,8 @@ void key_accepted(player_slot &player) {
         roles_save();
     }
     const char *role = role_of(player);
-    log_line("player %u '%s' key %s%s%s", player.id, player.name.c_str(), player.key_id.c_str(), role[0] ? ", role " : "", role);
+    log_line("player %u '%s' key %s%s%s%s", player.id, player.name.c_str(), player.key_id.c_str(),
+             player.login_key == player.key_id ? "" : (" (now " + player.login_key + ")").c_str(), role[0] ? ", role " : "", role);
     broadcast_role(player);
 }
 

@@ -143,15 +143,16 @@ void bans_load() {
     fclose(in);
     log_line("bans: %zu loaded from %s", g_bans.size(), bans_path().c_str());
 }
-const ban_entry *ban_match(const std::string &ip, const std::string &name, const std::string &key) {
+const ban_entry *ban_match(const std::string &ip, const std::string &name, const std::string &key, const std::string &login_key) {
     long long now = (long long)time(nullptr);
     for (auto &ban : g_bans) {
         if (ban.until && now >= ban.until) continue;
         if ((!ban.ip.empty() && ban.ip == ip && (!ban.ip_until || now < ban.ip_until)) || (!ban.name.empty() && !_stricmp(ban.name.c_str(), name.c_str())) ||
-            (!ban.key.empty() && ban.key == key))
+            (!ban.key.empty() && (ban.key == key || ban.key == login_key)))
             return &ban;
     }
-    return shared_ban_match(key);
+    const ban_entry *shared = shared_ban_match(key);
+    return shared || login_key == key ? shared : shared_ban_match(login_key);
 }
 void bans_tick() {
     static long long s_checked;
@@ -270,7 +271,7 @@ const ban_entry *admin_ban(uint16_t id, std::string ip, std::string name, const 
     for (auto &player : g_players)
         if (player.used && ((id ? player.id == id : !ip.empty() && ip_str(player.addr) == ip) ||
                             (!name.empty() && !_stricmp(name.c_str(), player.name.c_str())) ||
-                            (!key.empty() && player.key_id == key)))
+                            (!key.empty() && (player.key_id == key || player.login_key == key))))
             kick_player(player, otp::RM_BANNED, text);
     return &g_bans.back();
 }

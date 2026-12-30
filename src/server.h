@@ -61,7 +61,10 @@ struct player_slot {
     int challenges_sent = 0;
     uint64_t last_challenge_ms = 0;
     bool secure = false;  // came in through the secure login: its packets are sealed
-    std::string key_id;  // 16 hex digits once AUTH_PROOF checked out; empty = no key (only under --auth optional)
+    std::string key_id;  // their account, 16 hex digits once the key is proven; empty = no key (only under --auth optional)
+    std::string login_key;  // the key they logged in with. Another one than key_id after a recovery (recovery.cpp)
+    uint8_t login_public[otp::AUTH_KEY_SIZE] = {};  // the same as the whole public key, only after the secure login
+    uint64_t last_recovery_ms = 0;
     struct prop_request {
         uint32_t request, prop;  // prop 0 = refused
     };
@@ -336,7 +339,7 @@ std::string ban_text(const ban_entry &ban);        // what the player is told: t
 std::string ban_left(long long until);             // "3 d 4 h", "permanent" for 0
 bool ban_duration(const std::string &text, long long *secs);  // 30m | 12h | 7d | 2w | perm (0)
 long long take_ban_duration(std::string *reason);  // a duration at the start of the reason is cut off; else BAN_DEFAULT
-const ban_entry *ban_match(const std::string &ip, const std::string &name, const std::string &key = "");
+const ban_entry *ban_match(const std::string &ip, const std::string &name, const std::string &key = "", const std::string &login_key = "");
 bool key_id_ok(const std::string &key_id);
 // admin/shared_bans.cpp: ban lists on the web that this server follows (docs/04 "Shared ban lists")
 void shared_bans_load();
@@ -585,6 +588,13 @@ void secure_tick();
 bool secure_cmd(const char *line);         // secure ...; false = not ours
 
 // ---- players.cpp: sessions (docs/04) ----
+// ---- recovery.cpp: which player key opens which account (shared/recovery.h) ----
+extern int g_recovery_wait_days;           // --recovery-wait: a recovery key works by itself once we have known it this long
+bool recovery_load();                      // <layouts>/_recovery.txt. false = can't go on
+std::string recovery_account(const std::string &login_key);  // the account of this key, itself when nothing moved. "" = replaced by another key
+bool recovery_login(player_slot &player, std::string *why);  // login_key -> key_id. false = that key was replaced
+void on_recovery_set(player_slot &player, const uint8_t *body, int body_len);  // may remove the player
+bool recovery_cmd(const char *line);       // recovery ...; false = not ours
 // The secure login checks out: lets them in (their session goes on when it's known), or gives the REFUSE body.
 std::vector<uint8_t> secure_proven(const sockaddr_in &from, const secure_player &player, const std::string &key);
 void welcome_again(const player_slot &player);

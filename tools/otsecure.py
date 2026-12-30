@@ -10,7 +10,7 @@ import hashlib
 import os
 import struct
 
-from otkey import P, L, B, _add, _mul, _pack, _hash_int, D
+from otkey import Key, P, L, B, _add, _mul, _pack, _hash_int, D
 
 SECURE_RETRY, SECURE_HELLO, SECURE_AUTH, SPLIT = 0x43, 0x44, 0x45, 0x46
 JOIN = 0x01
@@ -111,6 +111,27 @@ def verify(public, sig, msg):
 
 def h(data, size=64, key=b''):
     return hashlib.blake2b(data, digest_size=size, key=key).digest()
+
+
+DIGITS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+
+
+class Recovery:
+    """A recovery key (shared/PROTOCOL.md "Recovery key")."""
+
+    def __init__(self, code=None):
+        self.code = code or os.urandom(20)
+        self.key = Key(h(b'opentruck-recovery-code-v1\0', 32, self.code))
+
+    def text(self):
+        number = int.from_bytes(self.code, 'big')
+        digits = [number >> 5 * (31 - i) & 31 for i in range(32)] + [b & 31 for b in h(self.code, 4, b'check')]
+        digits = ''.join(DIGITS[d] for d in digits)
+        return '-'.join(digits[i:i + 4] for i in range(0, 36, 4))
+
+    def vouch(self, player, made):
+        """RECOVERY_SET body for the player's Key."""
+        return self.key.public + struct.pack('<Q', made) + self.key.sign(b'opentruck-recovery-v1\0' + player.public + struct.pack('<Q', made))
 
 
 class BadServer(Exception):

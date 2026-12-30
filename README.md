@@ -61,6 +61,7 @@ It's plain HTTP, so keep it inside your network.
 - `--auth secure` only lets in players with the new login. Without it, older clients can still join, and their login is weaker.
 - `--allowlist on` only lets in the players you add. `--password` works on the server, but no released client can send one yet, so nobody could join.
 - Players are recognised by a key their client makes, and they can't join without one. Roles and bans use it, but someone who deletes their key gets a new one.
+- A player who made a recovery code can get their account back with a new key, and the lost or stolen key stops working. In the first 14 days after a player's first join with a code you have to allow it: `recovery` shows who asks, `recovery move` allows it. Check first that it's really them. `--recovery-wait` changes the 14 days.
 
 ## Plugins
 
@@ -81,6 +82,7 @@ python tools/attach_test.py
 python tools/guard_test.py
 python tools/password_test.py
 python tools/secure_test.py
+python tools/recovery_test.py
 python tools/info_test.py
 python tools/fuzz_accessories.py server
 python tools/zone_test.py

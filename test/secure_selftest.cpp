@@ -3,6 +3,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "hex.h"
+#include "recovery.h"
 #include "secure.h"
 
 static int g_failed;
@@ -167,9 +169,53 @@ static void test_packets() {
     check(!came_out, "junk parts");
 }
 
+static void test_recovery() {
+    uint8_t code[recovery::CODE_BYTES], back[recovery::CODE_BYTES], seed[32], secret[64], key[32], good_sig[64], good_key[32];
+    char text[recovery::CODE_TEXT], typed[80];
+    for (int i = 0; i < recovery::CODE_BYTES; i++) code[i] = (uint8_t)i;
+    memset(seed, 7, sizeof seed);
+    crypto_eddsa_key_pair(secret, key, seed);
+    recovery::code_text(code, text);
+    otp::recovery_set_body body;
+    recovery::vouch(code, key, 1700000000, &body);
+    // made with tools/otsecure.py
+    hex::decode("c4379ec157cfe9088997fd4147c8ba547cdb4f869ca46ff0e93056b8a8360de2", 32, good_key);
+    hex::decode("3370776db027bc84a083fcd5f2798c91be71da5a9e6ea06f5244f9dc5c418659"
+                "c4fd8a718e63aec059934fa6035ad1a79e74a8104e3c86d164114483cf46ff0e", 64, good_sig);
+    check(!strcmp(text, "000G-40R4-0M30-E209-185G-R38E-1W81-24GK-7Y3Q"), "recovery: the code as text");
+    check(!memcmp(body.recovery_key, good_key, 32) && !memcmp(body.sig, good_sig, 64) && recovery::good(body, key), "recovery: key and statement");
+    bool ok = true;
+    for (int i = 0; i < (int)sizeof body; i++) {
+        ((uint8_t *)&body)[i] ^= 1;
+        ok = ok && !recovery::good(body, key);
+        ((uint8_t *)&body)[i] ^= 1;
+    }
+    key[3] ^= 1;
+    check(ok && !recovery::good(body, key), "recovery: a changed statement, or for another player key");
+    int let_through = 0;
+    ok = true;
+    for (int n = 0; n < 2000; n++) {
+        random_bytes(code, sizeof code);
+        recovery::code_text(code, text);
+        snprintf(typed, sizeof typed, "  %s\n", text);
+        for (char *c = typed; *c; c++) *c = *c == '0' ? 'o' : *c == '1' ? 'l' : *c == '-' && n % 2 ? ' ' : *c >= 'A' && *c <= 'Z' && n % 3 ? (char)(*c + 32) : *c;
+        ok = ok && recovery::code_read(typed, back) && !memcmp(code, back, sizeof code);
+        char &digit = text[n % 9 * 5 + n % 4], was = digit;
+        digit = was == 'Z' ? 'A' : 'Z';
+        let_through += recovery::code_read(text, back);
+        digit = was;
+        text[43] = 0;
+        ok = ok && !recovery::code_read(text, back);
+    }
+    check(ok, "recovery: typed codes, in small letters and with O and L, and one that's too short");
+    check(!let_through, "recovery: a typo is noticed");
+    check(!recovery::code_read("", back) && !recovery::code_read("U", back) && !recovery::code_read("\xff\xfe", back), "recovery: junk");
+}
+
 int main() {
     test_login();
     test_packets();
+    test_recovery();
     printf("%d failed\n", g_failed);
     return g_failed;
 }

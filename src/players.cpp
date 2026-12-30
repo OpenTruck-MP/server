@@ -122,7 +122,7 @@ static void refuse_text(const sockaddr_in &to, uint8_t code, const std::string &
 constexpr char OLD_LOGIN_CLOSED[] = "This player key uses the new login here, the old one is closed for it. Update opentruck.";
 static void send_welcome(const sockaddr_in &to, uint16_t id) {
     otp::welcome_body head = {g_state_hz, (uint16_t)otp::TIMEOUT_MS, (uint8_t)g_players.size()};
-    uint32_t features = otp::FT_PROP_ACK;
+    uint32_t features = otp::FT_PROP_ACK | otp::FT_RECOVERY;
     uint8_t body[sizeof head + sizeof features];
     memcpy(body, &head, sizeof head);
     memcpy(body + sizeof head, &features, sizeof features);
@@ -192,6 +192,7 @@ static bool move_session(player_slot &player, const waiting_player &waiting) {
     if (!same_addr(player.addr, to)) secure_forget(player.addr);
     player.addr = to;
     player.secure = waiting.slot.secure;
+    memcpy(player.login_public, waiting.slot.login_public, sizeof player.login_public);
     player.last_receive_ms = now_ms();
     send_roster(player);
     send_jobs(player);
@@ -217,13 +218,19 @@ bool on_waiting_packet(const sockaddr_in &from, uint8_t *packet, int len) {
     if (++waiting.proofs > MAX_PROOFS || !key_proven(waiting.slot, packet + otp::HEADER_SIZE, len - otp::HEADER_SIZE)) return true;
     waiting_player ready = std::move(waiting);
     g_waiting.erase(g_waiting.begin() + at);
-    const std::string &key = ready.slot.key_id;
+    std::string key = ready.slot.login_key, why;
     if (secure_used_by(key)) {
         log_line("refused %s '%s': key %s uses the secure login here, this was the old one", addr_str(from), ready.slot.name.c_str(), key.c_str());
         refuse_text(from, otp::RF_KICKED, OLD_LOGIN_CLOSED);
         return true;
     }
-    if (const ban_entry *ban = ban_match("", "", key)) {
+    if (!recovery_login(ready.slot, &why)) {
+        log_line("refused %s '%s': key %s was replaced", addr_str(from), ready.slot.name.c_str(), key.c_str());
+        refuse_text(from, otp::RF_KICKED, why);
+        return true;
+    }
+    key = ready.slot.key_id;
+    if (const ban_entry *ban = ban_match("", "", key, ready.slot.login_key)) {
         log_line("refused %s '%s': key %s is banned (#%u)", addr_str(from), ready.slot.name.c_str(), key.c_str(), ban->id);
         refuse_text(from, otp::RF_BANNED, ban_text(*ban));
         return true;
@@ -233,7 +240,6 @@ bool on_waiting_packet(const sockaddr_in &from, uint8_t *packet, int len) {
             for (auto &early : ready.early) on_packet(from, early.data(), (int)early.size());
         return true;
     }
-    std::string why;
     const uint8_t *body = packet + otp::HEADER_SIZE;  // key_proven checked its size
     bool with_password = len - otp::HEADER_SIZE > (int)sizeof(otp::auth_proof_body);
     if (!password_proof_ok(from, ready.slot.challenge, body, with_password ? body + sizeof(otp::auth_proof_body) : nullptr, false, &why)) {
@@ -241,7 +247,7 @@ bool on_waiting_packet(const sockaddr_in &from, uint8_t *packet, int len) {
         refuse_text(from, otp::RF_PASSWORD, why);
         return true;
     }
-    if (!allowlist_ok(key)) {
+    if (!allowlist_ok(key) && !allowlist_ok(ready.slot.login_key)) {
         log_line("refused %s '%s': key %s isn't on the allowlist", addr_str(from), ready.slot.name.c_str(), key.c_str());
         refuse_text(from, otp::RF_KICKED, allowlist_refusal(key));
         return true;
@@ -263,42 +269,45 @@ bool on_waiting_packet(const sockaddr_in &from, uint8_t *packet, int len) {
     return true;
 }
 // Their address, key and everything they said are proven, and the session at `from` is the new one already.
-std::vector<uint8_t> secure_proven(const sockaddr_in &from, const secure_player &joining, const std::string &key) {
+std::vector<uint8_t> secure_proven(const sockaddr_in &from, const secure_player &joining, const std::string &login_key) {
     auto refuse = [&](uint8_t code, const std::string &reason, const std::string &why) {
-        log_line("refused %s '%s' key %s: %s", addr_str(from), joining.name.c_str(), key.c_str(), why.c_str());
+        log_line("refused %s '%s' key %s: %s", addr_str(from), joining.name.c_str(), login_key.c_str(), why.c_str());
         return refusal(code, reason);
     };
+    waiting_player ready;
+    ready.slot.login_key = login_key;
+    std::string why;
+    if (!recovery_login(ready.slot, &why)) return refuse(otp::RF_KICKED, why, "was replaced by another key");
+    const std::string key = ready.slot.key_id;
     // The nonce goes over the network in the clear, so it only counts together with the key: nobody can use up somebody else's.
     uint8_t text[4 + 16], hash[4];
     uint32_t nonce;
     memcpy(text, &joining.nonce, 4);
-    memcpy(text + 4, key.data(), 16);
+    memcpy(text + 4, login_key.data(), 16);
     crypto_blake2b(hash, sizeof hash, text, sizeof text);
     memcpy(&nonce, hash, 4);
     nonce |= 1;
     player_slot *known = find_player_by_nonce(nonce);
     if (!known) known = find_player_by_nonce(joining.nonce);  // joined with the old login before
-    if (known && known->key_id != key) known = nullptr;
+    if (known && known->login_key != login_key) known = nullptr;
     for (size_t i = g_waiting.size(); i-- > 0;)
         if (same_addr(g_waiting[i].slot.addr, from)) g_waiting.erase(g_waiting.begin() + i);
     player_slot *here = find_player_by_addr(from);
     if (here && here != known) remove_player(*here, otp::RM_REPLACED);
-    if (const ban_entry *ban = ban_match(ip_str(from), joining.name, key))
+    if (const ban_entry *ban = ban_match(ip_str(from), joining.name, key, login_key))
         return refuse(otp::RF_BANNED, ban_text(*ban), "banned (#" + std::to_string(ban->id) + ")");
-    waiting_player ready;
     ready.slot.addr = from;
     ready.slot.nonce = nonce;
     ready.slot.name = joining.name;
-    ready.slot.key_id = key;
+    memcpy(ready.slot.login_public, joining.identity.key, sizeof ready.slot.login_public);
     ready.slot.secure = true;
     if (known) {
         send_welcome(from, known->id);
         move_session(*known, ready);
         return {};
     }
-    std::string why;
     if (!password_proof_ok(from, joining.both, joining.identity.key, joining.identity.password, true, &why)) return refuse(otp::RF_PASSWORD, why, why);
-    if (!allowlist_ok(key)) return refuse(otp::RF_KICKED, allowlist_refusal(key), "not on the allowlist");
+    if (!allowlist_ok(key) && !allowlist_ok(login_key)) return refuse(otp::RF_KICKED, allowlist_refusal(key), "not on the allowlist");
     if (const removed_session *kicked = just_kicked(key)) return refuse(otp::RF_KICKED, kicked->reason, "was just kicked");
     if (g_max_per_ip && sessions_from(from) >= g_max_per_ip) return refuse(otp::RF_KICKED, "too many players from your address", "too many from this address");
     if (!plugins_join_request(joining.name, from, &why)) return refusal(otp::RF_KICKED, why);

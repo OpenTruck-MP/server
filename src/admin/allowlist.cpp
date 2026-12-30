@@ -66,7 +66,7 @@ std::string allowlist_refusal(const std::string &key) {
 }
 static void remove_others() {  // whoever is on but not on the list anymore
     for (auto &player : g_players)
-        if (player.used && !allowlist_ok(player.key_id)) kick_player(player, otp::RM_KICKED, "you were taken off this server's allowlist");
+        if (player.used && !allowlist_ok(player.key_id) && !allowlist_ok(player.login_key)) kick_player(player, otp::RM_KICKED, "you were taken off this server's allowlist");
 }
 
 void allowlist_load() {
