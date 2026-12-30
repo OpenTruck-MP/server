@@ -1,8 +1,10 @@
 // The public map (docs/04 "Public map"): tells opentruck.xyz every few seconds which players are on and where, for its /map
 // page. On by default, --public-map off stops it, minimal sends the server and how many are on, but no players. Only players whose client said yes (MAP_SHARE) are named, the rest are
-// a number. Never sent: addresses, keys, chat. The requests run on web.cpp's threads, the rest on the server thread.
+// a number. Never sent: players' addresses, keys, chat. The server's own address only with --map-address. The requests run on web.cpp's threads, the rest on the server thread.
+#include <ctype.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <algorithm>
 
@@ -15,7 +17,7 @@ static const char *const OWNER = " map";  // its place in web.cpp's queue; no pl
 constexpr uint64_t BUSY_MS = 5000, IDLE_MS = 30000, MAX_WAIT_MS = 300000;
 
 static bool g_wanted = true, g_minimal = false, g_asked = false;  // asked: --public-map was given
-static std::string g_url = DEFAULT_URL, g_token, g_site;
+static std::string g_url = DEFAULT_URL, g_token, g_site, g_address;
 static bool g_own_site = false, g_running = false, g_failing = false, g_had_players = false;
 static uint64_t g_next_ms = 0, g_wait_ms = 0;
 
@@ -30,6 +32,24 @@ bool mapfeed_set(const char *value) {
     if (!web_url_parse(value, &url, &err)) return false;
     g_url = value;
     g_own_site = true;
+    return true;
+}
+
+// Only what the owner typed. We never guess it: it can be somebody's home address.
+bool mapfeed_set_address(const std::string &value) {
+    g_address.clear();
+    if (value == "off") return true;
+    size_t colon = value.find(':');
+    std::string host = value.substr(0, colon);
+    if (host.empty() || host.size() > 100 || !isalnum((unsigned char)host.front()) || !isalnum((unsigned char)host.back())) return false;
+    for (char c : host)
+        if ((unsigned char)c > 127 || (!isalnum((unsigned char)c) && c != '.' && c != '-')) return false;
+    if (colon != std::string::npos) {
+        std::string port = value.substr(colon + 1);
+        if (port.empty() || port.size() > 5 || port.find_first_not_of("0123456789") != std::string::npos) return false;
+        if (atoi(port.c_str()) < 1 || atoi(port.c_str()) > 65535) return false;
+    }
+    g_address = value;
     return true;
 }
 
@@ -71,6 +91,7 @@ void mapfeed_start(const char *bind_ip) {
     g_site = url.host + ":" + std::to_string(url.port);
     if (!token_load_or_make()) log_line("public map: can't save _map_token.txt, the map will see a new server after a restart");
     g_running = true;
+    if (!g_address.empty()) log_line("public map: everyone can see the address %s there", g_address.c_str());
     log_line("public map: %s shows this server and %s", g_own_site ? url.host.c_str() : "opentruck.xyz/map",
              g_minimal ? "how many players are on, but no names or positions" : "the players who didn't turn it off (--public-map minimal or off)");
     if (password_on() || g_allowlist_on)
@@ -108,7 +129,9 @@ static std::string body_json() {
                          (z.corners.empty() ? "" : ",\"corners\":" + zone_corners_json(z)) + "}";
     return "{\"name\":" + json_str(chat_clean(g_server_name)) + ",\"game\":" + json_str(games::get(g_game).key) +
            ",\"online\":" + json_int(online) + ",\"max\":" + json_int((long long)g_players.size()) +
-           ",\"locked\":" + json_bool(password_on() || g_allowlist_on) + ",\"players\":[" + players + "],\"zones\":[" + zones + "]}";
+           ",\"locked\":" + json_bool(password_on() || g_allowlist_on) + ",\"password\":" + json_bool(password_on()) + ",\"allowlist\":" + json_bool(g_allowlist_on) +
+           ",\"mode\":" + json_str(info_mode()) + ",\"traffic\":" + json_bool(g_traffic_mode != otp::TM_OFF || per_player_traffic()) +
+           ",\"plugins\":" + json_bool(client_plugins_on()) + (g_address.empty() ? "" : ",\"address\":" + json_str(g_address)) + ",\"players\":[" + players + "],\"zones\":[" + zones + "]}";
 }
 static void post(std::string body) {
     web_request request;

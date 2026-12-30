@@ -154,6 +154,7 @@ bool zones_from_player(player_slot &sender, const std::string &cmd, const std::s
 
 // ---- mapfeed.cpp: the public map on opentruck.xyz/map (docs/04 "Public map") ----
 bool mapfeed_set(const char *value);                       // --public-map on | minimal | off | <address>; false = bad
+bool mapfeed_set_address(const std::string &value);         // --map-address host[:port] | off (default); false = bad
 void mapfeed_start(const char *bind_ip);                   // on by default, except when only this PC can join
 void mapfeed_tick();
 void mapfeed_stop();                                       // tells the site we're gone
@@ -364,6 +365,7 @@ std::string reports_json();
 // ---- info.cpp: INFO, for the server list ----
 bool info_set_description(const char *text);  // --description; false = too long or more than a line
 bool info_set_mode(const char *name);         // --mode; false = unknown
+const char *info_mode();                      // "none", "convoy", ...
 void on_info_req(const sockaddr_in &from, const uint8_t *body, int body_len);
 
 // ---- admin/password.cpp: the server password (docs/04 "Server password") ----

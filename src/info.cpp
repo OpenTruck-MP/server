@@ -19,10 +19,11 @@ bool info_set_description(const char *text) {
     g_description = utf8;
     return true;
 }
+static const char *const MODES[] = {"none", "freeroam", "convoy", "company", "roleplay"};  // otp::server_mode
+const char *info_mode() { return MODES[g_mode]; }
 bool info_set_mode(const char *name) {
-    const char *names[] = {"none", "freeroam", "convoy", "company", "roleplay"};  // otp::server_mode
     for (uint8_t i = 0; i < 5; i++)
-        if (!strcmp(name, names[i])) {
+        if (!strcmp(name, MODES[i])) {
             g_mode = i;
             return true;
         }

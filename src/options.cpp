@@ -65,6 +65,7 @@ static std::vector<option> option_table(server_options *o) {
         {"guest-hours", "0..1000, 0 = off", [](const std::string &v) { return number(v, 0, 1000, &g_guest_hours); }},
         {"zones-on-map", "on|off", [](const std::string &v) { return on_off(v, &g_zones_on_map); }},
         {"public-map", "on, minimal, off or an address", [](const std::string &v) { return mapfeed_set(v.c_str()); }},
+        {"map-address", "off, or an address like play.example.com or play.example.com:42870", [](const std::string &v) { return mapfeed_set_address(v); }},
         {"password", "1 to 64 characters: English letters, digits, spaces and signs", [](const std::string &v) { return password_set(v); }},
         {"prop-roles", "roles with commas between, or all", [](const std::string &v) { return g_prop_roles = v, true; }},
         {"hz", "1..60", [](const std::string &v) { int hz; return whole(v, 1, otp::MAX_STATE_HZ, &hz) && (g_state_hz = (uint16_t)hz, true); }},
@@ -142,6 +143,7 @@ static void usage() {
            "  --zones-on-map: on = zones you make from now on are shown on that map too (default off, `zone map` changes one)\n"
            "  --public-map: on (default) shows this server and its players on opentruck.xyz/map, minimal only how many are on,\n"
            "                off nothing\n"
+           "  --map-address: the address to show there, like play.example.com:42870 (default off, nobody sees one)\n"
            "  --game: ats (default) or ets2; clients of the other game are refused\n"
            "  --cmd: the file that takes admin commands (default: server_cmd.txt next to the exe)\n"
            "  --api-stub <dir>: write the plugin IDE typings (opentruck.luau, opentruck.d.luau) there and exit\n",

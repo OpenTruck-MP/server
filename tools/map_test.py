@@ -74,6 +74,9 @@ def bodies(path='/map'):
 try:
     bad = subprocess.run([EXE, '--config', 'off', '--port', '43189', '--public-map', 'maybe'], capture_output=True, text=True, timeout=5)
     check(bad.returncode == 2 and 'bad --public-map' in bad.stdout, 'a wrong value is refused')
+    for value in ('', 'a b', 'http://x.com', 'x.com:', 'x.com:0', 'x.com:70000', 'x.com:1x', '-x.com', '<b>', 'x:1:2'):
+        bad = subprocess.run([EXE, '--config', 'off', '--port', '43189', '--map-address', value], capture_output=True, text=True, timeout=5)
+        check(bad.returncode == 2 and 'bad --map-address' in bad.stdout, f'the address {value!r} is refused')
     for port in (43180, 43184):
         os.makedirs(os.path.join(tmp, str(port)))
         with open(os.path.join(tmp, str(port), '_zones.txt'), 'w') as f:
@@ -82,7 +85,7 @@ try:
     start(43181)  # only this PC can join: off
     start(43182, '--public-map', 'off')
     start(43183, '--public-map', URL + '/down')
-    start(43184, '--public-map', 'minimal ' + URL + '/map', '--name', 'Counts only')
+    start(43184, '--public-map', 'minimal ' + URL + '/map', '--name', 'Counts only', '--mode', 'convoy', '--traffic', 'shared', '--map-address', 'play.example.com:42871')
     time.sleep(1)
     join(43180, 'Shown', '--map', 'on', 'line', '--center', '1000,5,-2000', '--heading', '270', '--speed', '15')
     join(43184, 'Counted', '--map', 'on', 'idle')
@@ -108,6 +111,9 @@ try:
           'no addresses, no hidden names, no hidden zones anywhere')
     small = [b for b in bodies() if b['name'] == 'Counts only' and b['online'] == 1]
     check(bool(small) and all(b['players'] == [] and b['zones'] == [] for b in small) and 'Counted' not in text, 'minimal: how many are on, no names, positions or zones')
+    check(bool(small) and all((b['mode'], b['traffic'], b['address']) == ('convoy', True, 'play.example.com:42871') for b in small), 'mode, AI traffic and the address it was given')
+    check(bool(full) and all('address' not in b and (b['mode'], b['traffic'], b['plugins'], b['password'], b['allowlist']) == ('none', False, False, False, False) for b in full),
+          'no address without --map-address')
     times = [t for t, path, _, raw in got if path == '/map' and json.loads(raw)['online'] == 3]
     gaps = [b - a for a, b in zip(times, times[1:])]
     check(bool(gaps) and all(4 < g < 7 for g in gaps), f'every five seconds: {[round(g, 1) for g in gaps]}')
@@ -121,7 +127,7 @@ try:
     start(43180, '--public-map', URL + '/map', '--allowlist', 'on', '--auth', 'required')
     time.sleep(2.5)
     again = [g for g in got[before:] if g[1] == '/map' and 'Counts only' not in g[3]]
-    check(bool(again) and again[0][2] in tokens and json.loads(again[0][3])['locked'] is True, 'after a restart: the same token, and an allowlist server is sent too')
+    check(bool(again) and again[0][2] in tokens and json.loads(again[0][3])['locked'] is True and json.loads(again[0][3])['allowlist'] is True, 'after a restart: the same token, and an allowlist server is sent too')
     check('has an allowlist and is shown too' in log(43180), 'the log says so')
 finally:
     for r in running:
