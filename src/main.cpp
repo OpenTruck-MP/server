@@ -235,6 +235,7 @@ static void server_cmd(const char *line, const char *by) {
         for (auto &job : g_jobs) {
             job_desc(job, desc, sizeof desc);
             log_line("  %s%s%s", desc, job_owner(job.id).empty() ? "" : " (plugin ", job_owner(job.id).empty() ? "" : (job_owner(job.id) + ")").c_str());
+            if (const player_slot *only = job_only_for(job.id)) log_line("    only for player %u '%s'", only->id, only->name.c_str());
         }
     } else if (count >= 2 && !strcmp(words[0], "time")) {  // time HH:MM: set the shared time of day now (everyone follows)
         int hours = 0, minutes = 0;
@@ -587,7 +588,7 @@ int main(int argc, char **argv) {
             next_jobs_ms = now + 10000;
             for (auto &player : g_players)
                 if (player.used) {
-                    send_jobs(player.addr);
+                    send_jobs(player);
                     send_roles(player.addr);
                 }
         }

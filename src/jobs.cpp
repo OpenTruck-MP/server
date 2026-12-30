@@ -16,10 +16,25 @@
 std::vector<otp::job_body> g_jobs;
 uint32_t g_next_job_id = 1;
 extern std::map<uint32_t, std::string> g_job_owner;
+constexpr size_t MAX_OFFERS = 10;  // for one player at a time: each one takes the place of one in their market
 
 void send_job(const sockaddr_in &to, const otp::job_body &job) { send_msg(to, otp::JOB_POST, 0, &job, sizeof job); }
-void send_jobs(const sockaddr_in &to) {
-    for (auto &job : g_jobs) send_job(to, job);
+// Offers for one player (p:offerJob): job id -> their session nonce. Everything else is for everyone.
+static std::map<uint32_t, uint32_t> g_job_for;
+static bool job_is_for(uint32_t id, const player_slot &player) {
+    auto it = g_job_for.find(id);
+    return it == g_job_for.end() || it->second == player.nonce;
+}
+void send_jobs(const player_slot &to) {
+    for (auto &job : g_jobs)
+        if (job_is_for(job.id, to)) send_job(to.addr, job);
+}
+const player_slot *job_only_for(uint32_t id) {
+    auto it = g_job_for.find(id);
+    if (it != g_job_for.end())
+        for (auto &player : g_players)
+            if (player.used && player.nonce == it->second) return &player;
+    return nullptr;
 }
 static std::string jobs_path() { return g_layout_dir + OT_SLASH "_jobs.txt"; }
 void job_desc(const otp::job_body &job, char *out, size_t out_size) {
@@ -68,36 +83,47 @@ void jobs_load() {
 // Post / remove, for the `job post|remove` admin commands and the plugin API (ot.jobs). A job posted by a plugin
 // (`owner` = plugin id) is not saved to _jobs.txt and goes away when that plugin unloads.
 std::map<uint32_t, std::string> g_job_owner;
-uint32_t job_post(otp::job_body job, const std::string &owner, std::string *err) {
+uint32_t job_post(otp::job_body job, const std::string &owner, std::string *err, const player_slot *only) {
     if (!job.src_company || !job.src_city || !job.dst_company || !job.dst_city || !job.cargo || job.urgency > 2 || !job.hours) {
         *err = "bad job (names: a-z 0-9 _, <= 12 chars; hours > 0; urgency 0..2)";
         return 0;
     }
+    if (only) {
+        size_t have = 0;
+        for (auto &entry : g_job_for) have += entry.second == only->nonce;
+        if (have >= MAX_OFFERS) {
+            *err = "they have 10 offers already, remove one first";
+            return 0;
+        }
+    }
     job.id = g_next_job_id++;
     g_jobs.push_back(job);
+    if (only) g_job_for[job.id] = only->nonce;
     if (owner.empty()) jobs_save();
     else g_job_owner[job.id] = owner;
     for (auto &player : g_players)
-        if (player.used) send_job(player.addr, job);
+        if (player.used && job_is_for(job.id, player)) send_job(player.addr, job);
     char desc[160];
     job_desc(job, desc, sizeof desc);
-    log_line("jobs: posted %s%s%s", desc, owner.empty() ? "" : " by plugin ", owner.c_str());
+    log_line("jobs: posted %s%s%s%s", desc, owner.empty() ? "" : " by plugin ", owner.c_str(), only ? (", only for " + only->name).c_str() : "");
     return job.id;
 }
 size_t job_remove(uint32_t id) {  // 0 = all; returns how many went
+    const player_slot *only = id ? job_only_for(id) : nullptr;
     size_t removed = 0;
     bool saved_one = false;
     for (size_t i = g_jobs.size(); i-- > 0;)
         if (!id || g_jobs[i].id == id) {
             saved_one = saved_one || !g_job_owner.count(g_jobs[i].id);
             g_job_owner.erase(g_jobs[i].id);
+            g_job_for.erase(g_jobs[i].id);
             g_jobs.erase(g_jobs.begin() + i);
             removed++;
         }
     if (!removed) return 0;
     if (saved_one) jobs_save();
     for (auto &player : g_players)
-        if (player.used) send_msg(player.addr, otp::JOB_REMOVE, 0, &id, 4);
+        if (player.used && (!only || only == &player)) send_msg(player.addr, otp::JOB_REMOVE, 0, &id, 4);
     log_line("jobs: removed %s (%zu left)", id ? std::to_string(id).c_str() : "all", g_jobs.size());
     return removed;
 }
@@ -106,6 +132,17 @@ void jobs_remove_owned(const std::string &owner) {
     for (auto &[id, who] : g_job_owner)
         if (who == owner) ids.push_back(id);
     for (uint32_t id : ids) job_remove(id);
+}
+void jobs_player_left(uint32_t nonce) {  // nobody can see their offers any more
+    size_t before = g_jobs.size();
+    for (size_t i = g_jobs.size(); i-- > 0;) {
+        auto it = g_job_for.find(g_jobs[i].id);
+        if (it == g_job_for.end() || it->second != nonce) continue;
+        g_job_owner.erase(it->first);
+        g_job_for.erase(it);
+        g_jobs.erase(g_jobs.begin() + i);
+    }
+    if (g_jobs.size() != before) log_line("jobs: %zu offers went with the player who left", before - g_jobs.size());
 }
 const std::string &job_owner(uint32_t id) {
     static const std::string none;

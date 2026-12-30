@@ -83,6 +83,7 @@ void remove_player(player_slot &player, uint8_t reason) {
     traffic_player_left(gone.id);
     ghost_player_left(gone);
     map_style_player_left(gone);
+    jobs_player_left(gone.nonce);
     plugins_player_left(gone, reason);
     chat_player_left(gone);
 }
@@ -126,7 +127,7 @@ static void admit(player_slot &player) {
     log_line("player %u '%s' joined from %s", player.id, player.name.c_str(), addr_str(player.addr));
     activity_join(player);
     send_roster(player);
-    send_jobs(player.addr);
+    send_jobs(player);
     for (auto &other : g_players)
         if (other.used && other.id != player.id) send_player_add(other.addr, player);
     if (!player.key_id.empty()) key_accepted(player);
@@ -261,7 +262,7 @@ void on_join(const sockaddr_in &from, const uint8_t *body, int body_len) {
         send_msg(from, otp::WELCOME, player->id, &welcome, sizeof welcome);
         if (player->key_id.empty()) send_challenge(*player);
         send_roster(*player);
-        send_jobs(from);
+        send_jobs(*player);
         return;
     }
     for (auto &waiting : g_waiting)

@@ -82,6 +82,7 @@ python tools/info_test.py
 python tools/fuzz_accessories.py server
 python tools/zone_test.py
 python tools/host_zone_test.py
+python tools/offer_test.py
 python tools/store_test.py
 python tools/db_test.py
 python tools/money_test.py

@@ -220,6 +220,7 @@ void zones_tick();              // from plugins_tick
 void build_store_api(lua_State *L, api_doc *doc);  // the opentruck table is on top of the stack
 void store_api_types(api_doc *doc);
 void build_db_api(lua_State *L, api_doc *doc);  // api_db.cpp: ot.db
+int job_offer(lua_State *L);     // api_world.cpp: p:offerJob(job)
 int money_add(lua_State *L);     // api_money.cpp: (player or key, amount), also p:addMoney / p:setMoney
 int money_assign(lua_State *L);
 void build_money_api(lua_State *L, api_doc *doc);

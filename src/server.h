@@ -242,11 +242,14 @@ void props_layouts_flush(bool now);  // plugin layouts due for a rewrite (now: a
 extern std::vector<otp::job_body> g_jobs;
 extern uint32_t g_next_job_id;
 void send_job(const sockaddr_in &to, const otp::job_body &job);
-void send_jobs(const sockaddr_in &to);
+void send_jobs(const player_slot &to);
 void job_desc(const otp::job_body &job, char *out, size_t out_size);
 void jobs_save();
 void jobs_load();
-uint32_t job_post(otp::job_body job, const std::string &owner, std::string *err);  // id (0 = refused, *err says why)
+// id (0 = refused, *err says why). only = one player's offer, it goes when they leave
+uint32_t job_post(otp::job_body job, const std::string &owner, std::string *err, const player_slot *only = nullptr);
+const player_slot *job_only_for(uint32_t id);         // null = for everyone
+void jobs_player_left(uint32_t nonce);
 size_t job_remove(uint32_t id);                       // 0 = all; how many went
 void jobs_remove_owned(const std::string &owner);     // a plugin unloaded: its jobs go
 const std::string &job_owner(uint32_t id);            // plugin id, "" = admin job (saved)

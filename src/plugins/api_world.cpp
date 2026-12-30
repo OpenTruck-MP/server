@@ -24,25 +24,25 @@ void add_table(lua_State *L, api_doc *doc, const char *name, const char *text, c
 namespace {
 
 // ---- ot.jobs ----
-uint64_t token_field(lua_State *L, const char *field) {
-    lua_getfield(L, 1, field);
+uint64_t token_field(lua_State *L, int spec, const char *what, const char *field) {
+    lua_getfield(L, spec, field);
     const char *text = lua_tostring(L, -1);
     uint64_t token = text ? otp::token(text) : 0;
     lua_pop(L, 1);
-    if (!token) luaL_error(L, "jobs.post: %s must be a name (a-z 0-9 _, <= 12 chars)", field);
+    if (!token) luaL_error(L, "%s: %s must be a name (a-z 0-9 _, <= 12 chars)", what, field);
     return token;
 }
-int l_jobs_post(lua_State *L) {  // post(spec) -> (id?, err?)
-    luaL_checktype(L, 1, LUA_TTABLE);
-    otp::job_body job = {0, token_field(L, "srcCompany"), token_field(L, "srcCity"), token_field(L, "dstCompany"),
-                         token_field(L, "dstCity"), token_field(L, "cargo"), 72, 2};
-    lua_getfield(L, 1, "hours");
+int post(lua_State *L, int spec, const char *what, const player_slot *only) {
+    luaL_checktype(L, spec, LUA_TTABLE);
+    auto name = [&](const char *field) { return token_field(L, spec, what, field); };
+    otp::job_body job = {0, name("srcCompany"), name("srcCity"), name("dstCompany"), name("dstCity"), name("cargo"), 72, 2};
+    lua_getfield(L, spec, "hours");
     if (!lua_isnil(L, -1)) job.hours = (uint16_t)std::min(std::max(luaL_checknumber(L, -1), 0.0), 65535.0);
-    lua_getfield(L, 1, "urgency");
+    lua_getfield(L, spec, "urgency");
     if (!lua_isnil(L, -1)) job.urgency = (uint8_t)std::min(std::max(luaL_checknumber(L, -1), 0.0), 255.0);
     lua_pop(L, 2);
     std::string err;
-    uint32_t id = job_post(job, plugin_of(L)->id, &err);
+    uint32_t id = job_post(job, plugin_of(L)->id, &err, only);
     if (!id) {
         lua_pushnil(L);
         lua_pushstring(L, err.c_str());
@@ -51,6 +51,7 @@ int l_jobs_post(lua_State *L) {  // post(spec) -> (id?, err?)
     lua_pushinteger(L, id);
     return 1;
 }
+int l_jobs_post(lua_State *L) { return post(L, 1, "jobs.post", nullptr); }  // post(spec) -> (id?, err?)
 int l_jobs_remove(lua_State *L) {
     lua_Integer id = luaL_checkinteger(L, 1);
     lua_pushboolean(L, id > 0 && job_remove((uint32_t)id) > 0);
@@ -76,6 +77,10 @@ int l_jobs_list(lua_State *L) {
         lua_setfield(L, -2, "urgency");
         lua_pushstring(L, job_owner(job.id).c_str());
         lua_setfield(L, -2, "owner");
+        if (const player_slot *only = job_only_for(job.id)) {
+            push_player(L, *only);
+            lua_setfield(L, -2, "onlyFor");
+        }
         lua_rawseti(L, -2, ++n);
     }
     return 1;
@@ -260,6 +265,14 @@ const sub_fn GHOST[] = {
 };
 }  // namespace
 
+int job_offer(lua_State *L) {  // p:offerJob(spec) -> (id?, err?)
+    player_slot *slot = player_arg(L, 1);
+    if (slot) return post(L, 2, "offerJob", slot);
+    lua_pushnil(L);
+    lua_pushstring(L, "they are gone");
+    return 2;
+}
+
 void world_api_types(api_doc *doc) {
     doc->types.push_back({"JobSpec",
                           "{ srcCompany: string, srcCity: string, dstCompany: string, dstCity: string, cargo: string, "
@@ -268,8 +281,9 @@ void world_api_types(api_doc *doc) {
                           "urgency 0..2 (default 2)."});
     doc->types.push_back({"Job",
                           "{ id: number, srcCompany: string, srcCity: string, dstCompany: string, dstCity: string, "
-                          "cargo: string, hours: number, urgency: number, owner: string }",
-                          "A job on the server; owner = the plugin that posted it, \"\" = an admin (`job post`)."});
+                          "cargo: string, hours: number, urgency: number, owner: string, onlyFor: Player? }",
+                          "A job on the server; owner = the plugin that posted it, \"\" = an admin (`job post`). onlyFor = the player "
+                          "p:offerJob gave it to, nil = everyone."});
     doc->types.push_back({"JobPoint",
                           "{ company: string, city: string, cityName: string, x: number, y: number, z: number, "
                           "dlc: string, distance: number? }",

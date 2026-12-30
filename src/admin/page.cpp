@@ -434,7 +434,7 @@ function renderWorld(){const s=S.status;if(!s)return;renderZones();const wc=$('w
    el('div',{class:'row'},el('span',{class:'mut'},'STATE rate'),hzIn,el('span',{class:'mut'},'Hz'),btn('Set',()=>run('hz '+hzIn.value.trim())))));
  wc.dataset.built=1;
  $('jobcount').textContent=S.jobs.length?'('+S.jobs.length+')':'';const jl=$('jl');jl.replaceChildren();if(!S.jobs.length)empty(jl,6,'No server jobs (Commands → job post)');
- for(const j of S.jobs)jl.append(el('tr',null,tdn(j.id),td(j.desc),tdn(j.hours),tdn(['low','normal','high'][j.urgency]||j.urgency),td(j.owner?'plugin '+j.owner:'admin'),
+ for(const j of S.jobs)jl.append(el('tr',null,tdn(j.id),td(j.desc),tdn(j.hours),tdn(['low','normal','high'][j.urgency]||j.urgency),td((j.owner?'plugin '+j.owner:'admin')+(j.only_for?', only for '+j.only_for:'')),
   td(btn('Remove',()=>{if(confirm('Remove job '+j.id+'?'))run('job remove '+j.id)},'d'))));
  $('propcount').textContent='('+S.props.length+' · '+s.props_saved+' saved · '+s.props_plugin+' from plugins · '+s.props_attached+' attached)';
  const prl=$('prl');prl.replaceChildren();if(!S.props.length)empty(prl,5,'No props');

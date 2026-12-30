@@ -117,7 +117,7 @@ static std::string jobs_json() {
         job_desc(job, desc, sizeof desc);
         json += (json.size() > 1 ? "," : "") + std::string("{\"id\":") + json_int(job.id) + ",\"desc\":" + json_str(desc) +
                 ",\"hours\":" + json_int(job.hours) + ",\"urgency\":" + json_int(job.urgency) +
-                ",\"owner\":" + json_str(job_owner(job.id)) + "}";
+                ",\"owner\":" + json_str(job_owner(job.id)) + ",\"only_for\":" + json_str(job_only_for(job.id) ? job_only_for(job.id)->name : "") + "}";
     }
     return json + "]";
 }
