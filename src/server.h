@@ -231,7 +231,8 @@ void traffic_player_left(uint16_t id);
 bool traffic_shared_on();       // --traffic shared in effect (not paused by a plugin's policy)
 // ---- traffic_handover.cpp: a car moves to the player next to it when its owner drives away (docs/09 "Handover") ----
 extern bool g_traffic_handover;  // --handover on|off
-void traffic_handover_saw(uint16_t player, const uint8_t *body, int body_len);  // a relayed TRAFFIC_STATE body
+bool traffic_handover_given(const player_slot &player, uint32_t car);  // somebody else has this car of theirs now (tells them again)
+void traffic_handover_saw(const player_slot &player, const uint8_t *body, int body_len);  // a relayed TRAFFIC_STATE body
 void traffic_handover_forget(uint16_t player, const uint32_t *cars, int count, bool all);
 void traffic_handover_tick(bool shared);  // every server tick (it runs once a second)
 void on_traffic_handover(player_slot &sender, const uint8_t *body, int body_len);

@@ -156,6 +156,7 @@ void on_traffic(player_slot &sender, uint8_t type, uint8_t *packet, int len) {
         memcpy(&create, body, sizeof create);
         if (!create.car || create.count > otp::MAX_TRAFFIC_PATHS) return;
         if (!traffic_create_ok(sender, body, body_len)) return;  // may have kicked `sender`
+        if (shared && traffic_handover_given(sender, create.car)) return;
         relay_traffic();
         g_traffic_creates[create_key(sender.id, create.car)].assign(packet, packet + len);
     } else if (type == otp::TRAFFIC_STATE) {
@@ -165,7 +166,7 @@ void on_traffic(player_slot &sender, uint8_t type, uint8_t *packet, int len) {
         if (head.count > otp::MAX_TRAFFIC_PER_PACKET || body_len < (int)(sizeof head + head.count * sizeof(otp::traffic_car)))
             return;
         g_traffic_states_relayed += head.count;
-        if (shared) traffic_handover_saw(sender.id, body, body_len);
+        if (shared) traffic_handover_saw(sender, body, body_len);
         relay_traffic();
     } else if (type == otp::TRAFFIC_REMOVE) {
         otp::traffic_remove_head head;
