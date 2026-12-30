@@ -105,7 +105,7 @@ def server(port, *args, roles='', bans='', synced='', allowed='', tmp=None):
             f.write(allowed)
     cmd = os.path.join(tmp, 'cmd.txt')
     with open(os.path.join(tmp, 'server.log'), 'a') as out:
-        p = subprocess.Popen([EXE, '--port', str(port), '--http', 'off', '--plugins', 'off', '--layouts', tmp, '--cmd', cmd, *args],
+        p = subprocess.Popen([EXE, '--config', 'off', '--port', str(port), '--http', 'off', '--plugins', 'off', '--layouts', tmp, '--cmd', cmd, *args],
                              stdout=out, stderr=out)
     started.append((p, tmp))
     time.sleep(0.7)
@@ -377,7 +377,7 @@ def test_allowlist():
         check(s.has(PROP_LIST), 'and lets the new ones in')
     finally:
         srv.kill()
-    bad = subprocess.run([EXE, '--port', '43107', '--allowlist', 'on', '--auth', 'optional'], capture_output=True, timeout=5)
+    bad = subprocess.run([EXE, '--config', 'off', '--port', '43107', '--allowlist', 'on', '--auth', 'optional'], capture_output=True, timeout=5)
     check(bad.returncode == 2, '--allowlist on with --auth optional does not start')
 
 

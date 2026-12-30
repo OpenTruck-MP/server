@@ -5,6 +5,7 @@
 #include <map>
 
 #include "../server.h"
+#include "hex.h"
 #include "password.h"
 
 static bool g_on = false;
@@ -81,4 +82,12 @@ void password_tick() {
     if (now < s_next_ms) return;
     s_next_ms = now + 10000;
     for (auto it = g_attempts.begin(); it != g_attempts.end();) it = now >= it->second.until_ms ? g_attempts.erase(it) : std::next(it);
+}
+
+int password_key_print(const char *text, const char *salt_hex) {  // tools/password_test.py: Python has no Argon2
+    uint8_t salt[otp::AUTH_SALT_SIZE], key[password::KEY_SIZE];
+    if (strlen(salt_hex) != sizeof salt * 2 || !hex::decode(salt_hex, sizeof salt, salt)) return 2;
+    password::make_key(text, salt, key);
+    for (uint8_t byte : key) printf("%02x", byte);
+    return 0;
 }

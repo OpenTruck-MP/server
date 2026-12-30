@@ -1,6 +1,5 @@
 // opentruck relay server (OTP v1, docs/04-our-protocol.md). Single thread, one UDP socket (Winsock or POSIX, plat.h).
-//   opentruck_server [--bind 127.0.0.1] [--port 42870] [--max 32] [--timeout 5000] [--name "text"] [--time HH:MM] [--rate 20]
-//                    [--verbose] [--layouts <dir>] [--cmd <file>] [--http 127.0.0.1:42880|off] [--admin-token <text>]
+// Options: options.cpp (command line and server_config.toml).
 // Default bind is loopback only; pass --bind 0.0.0.0 (or a LAN address) to accept LAN clients.
 // Admin web page + JSON API (kick/ban, player list): http://127.0.0.1:42880/ (docs/04 "Admin").
 #include "plat.h"
@@ -20,6 +19,7 @@
 #include "monocypher.h"
 #include "password.h"
 #include "ot_rev.h"  // OT_GIT_REV (generated, cmake/git_rev.cmake)
+#include "options.h"
 #include "server.h"
 #include "web.h"
 
@@ -39,8 +39,7 @@ static bool g_world_time_known;
 static double g_world_time_secs;  // at g_world_time_base_ms
 static uint64_t g_world_time_base_ms;
 // The rate is ours, never a client's: a game that is still loading reports 1. 20 = the game on open roads (3 in its cities).
-constexpr float DEFAULT_TIME_RATE = 20.0f, MAX_TIME_RATE = 100.0f;
-static float g_world_time_rate = DEFAULT_TIME_RATE;  // --rate, live `rate <n>`
+static float g_world_time_rate = 20;  // --rate, live `rate <n>`
 static double world_time_now() {
     double secs = g_world_time_secs + (now_ms() - g_world_time_base_ms) / 1000.0 * g_world_time_rate;
     return fmod(secs, otp::DAY_SECS);
@@ -414,203 +413,18 @@ void on_packet(const sockaddr_in &from, uint8_t *packet, int len) {
 
 static void on_quit() { g_quit_requested = true; }
 
-static int password_key_print(const char *text, const char *salt_hex) {  // tools/password_test.py: Python has no Argon2
-    uint8_t salt[otp::AUTH_SALT_SIZE], key[password::KEY_SIZE];
-    if (strlen(salt_hex) != sizeof salt * 2 || !hex::decode(salt_hex, sizeof salt, salt)) return 2;
-    password::make_key(text, salt, key);
-    for (uint8_t byte : key) printf("%02x", byte);
-    return 0;
-}
 int main(int argc, char **argv) {
-    const char *bind_ip = "127.0.0.1";
-    int port = otp::DEFAULT_PORT, max_players = 32;
-    uint32_t timeout = otp::TIMEOUT_MS;
-    const char *http_spec = "127.0.0.1:42880", *admin_token = nullptr;
-    std::string plugin_dir;  // --plugins <dir>|off; default: plugins next to the exe
-    std::string companies_file;  // --companies <file>; default: companies.txt next to the exe
-    int start_weather = -1;  // --weather: 0 clear, 1 rain, -1 rolled
-    for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "--bind") && i + 1 < argc) bind_ip = argv[++i];
-        else if (!strcmp(argv[i], "--port") && i + 1 < argc) port = atoi(argv[++i]);
-        else if (!strcmp(argv[i], "--max") && i + 1 < argc) max_players = atoi(argv[++i]);
-        else if (!strcmp(argv[i], "--timeout") && i + 1 < argc) timeout = (uint32_t)atoi(argv[++i]);
-        else if (!strcmp(argv[i], "--verbose")) g_verbose = true;
-        else if (!strcmp(argv[i], "--layouts") && i + 1 < argc) g_layout_dir = argv[++i];
-        else if (!strcmp(argv[i], "--name") && i + 1 < argc) g_server_name = argv[++i];
-        else if (!strcmp(argv[i], "--game") && i + 1 < argc) {
-            const games::game_t *game = games::find(argv[++i]);
-            if (!game) {
-                printf("bad --game (ats|ets2)\n");
-                return 2;
-            }
-            g_game = game->id;
-        }
-        else if (!strcmp(argv[i], "--cmd") && i + 1 < argc) g_cmd_file = argv[++i];
-        else if (!strcmp(argv[i], "--http") && i + 1 < argc) http_spec = argv[++i];
-        else if (!strcmp(argv[i], "--admin-token") && i + 1 < argc) admin_token = argv[++i];
-        else if (!strcmp(argv[i], "--plugins") && i + 1 < argc) plugin_dir = argv[++i];
-        else if (!strcmp(argv[i], "--companies") && i + 1 < argc) companies_file = argv[++i];
-        else if (!strcmp(argv[i], "--api-stub") && i + 1 < argc) return plugins_write_typings(argv[++i]) ? 0 : 1;  // build step
-        else if (!strcmp(argv[i], "--time") && i + 1 < argc) {
-            int hours = 0, minutes = 0;
-            if (sscanf(argv[++i], "%d:%d", &hours, &minutes) < 1 || hours < 0 || hours > 23 || minutes < 0 || minutes > 59) {
-                printf("bad --time (HH:MM)\n");
-                return 2;
-            }
-            g_world_time_known = true;
-            g_world_time_secs = hours * 3600.0 + minutes * 60.0;
-        }
-        else if (!strcmp(argv[i], "--rate") && i + 1 < argc) g_world_time_rate = (float)atof(argv[++i]);
-        else if (!strcmp(argv[i], "--rain-chance") && i + 1 < argc) g_rain_chance = (float)atof(argv[++i]);
-        else if (!strcmp(argv[i], "--weather") && i + 1 < argc) {
-            const char *weather = argv[++i];
-            if (!strcmp(weather, "rain")) start_weather = 1;  // applied after the arguments
-            else if (!strcmp(weather, "clear")) start_weather = 0;
-            else {
-                printf("bad --weather (clear|rain)\n");
-                return 2;
-            }
-        }
-        else if (!strcmp(argv[i], "--traffic") && i + 1 < argc) {
-            const char *mode = argv[++i];
-            g_traffic_auto = g_traffic_shared = false;
-            if (!strcmp(mode, "off")) g_traffic_mode = otp::TM_OFF;
-            else if (!strcmp(mode, "local")) g_traffic_mode = otp::TM_LOCAL;
-            else if (!strcmp(mode, "shared")) {  // every player sends its own cars (docs/09 phase 3)
-                g_traffic_mode = otp::TM_LOCAL;
-                g_traffic_shared = true;
-            }
-            else if (!strcmp(mode, "auto")) {  // no owner relay
-                g_traffic_mode = otp::TM_OFF;
-                g_traffic_auto = true;
-            } else {
-                printf("bad --traffic (off|local|shared|auto)\n");
-                return 2;
-            }
-        }
-        else if (!strcmp(argv[i], "--auth") && i + 1 < argc) {
-            const char *mode = argv[++i];
-            if (strcmp(mode, "required") && strcmp(mode, "optional")) {
-                printf("bad --auth (required|optional)\n");
-                return 2;
-            }
-            g_auth_required = !strcmp(mode, "required");
-        }
-        else if (!strcmp(argv[i], "--allowlist") && i + 1 < argc) {
-            const char *mode = argv[++i];
-            if (strcmp(mode, "on") && strcmp(mode, "off")) {
-                printf("bad --allowlist (on|off)\n");
-                return 2;
-            }
-            g_allowlist_on = !strcmp(mode, "on");
-        }
-        else if (!strcmp(argv[i], "--password") && i + 1 < argc) {
-            if (!password_set(argv[++i])) {
-                printf("bad --password (1 to 64 characters: English letters, digits, spaces and signs)\n");
-                return 2;
-            }
-        }
-        else if (!strcmp(argv[i], "--password-key") && i + 2 < argc) return password_key_print(argv[i + 1], argv[i + 2]);  // for the tests
-        else if (!strcmp(argv[i], "--description") && i + 1 < argc) {
-            if (!info_set_description(argv[++i])) {
-                printf("bad --description (one line, up to %d bytes)\n", otp::MAX_DESCRIPTION);
-                return 2;
-            }
-        }
-        else if (!strcmp(argv[i], "--mode") && i + 1 < argc) {
-            if (!info_set_mode(argv[++i])) {
-                printf("bad --mode (none|freeroam|convoy|company|roleplay)\n");
-                return 2;
-            }
-        }
-        else if (!strcmp(argv[i], "--max-per-ip") && i + 1 < argc) g_max_per_ip = atoi(argv[++i]);
-        else if (!strcmp(argv[i], "--prop-roles") && i + 1 < argc) g_prop_roles = argv[++i];
-        else if (!strcmp(argv[i], "--handover") && i + 1 < argc) {
-            const char *mode = argv[++i];
-            if (strcmp(mode, "on") && strcmp(mode, "off")) {
-                printf("bad --handover (on|off)\n");
-                return 2;
-            }
-            g_traffic_handover = !strcmp(mode, "on");
-        }
-        else if (!strcmp(argv[i], "--hz") && i + 1 < argc) {
-            int hz = atoi(argv[++i]);
-            if (hz < 1 || hz > otp::MAX_STATE_HZ) {
-                printf("bad --hz (1..%d)\n", otp::MAX_STATE_HZ);
-                return 2;
-            }
-            g_state_hz = (uint16_t)hz;
-        }
-        else if (!strcmp(argv[i], "--remote") && i + 1 < argc) {
-            const char *mode = argv[++i];
-            if (!strcmp(mode, "rv")) g_remote_mode = otp::RMODE_RV;
-            else if (!strcmp(mode, "clone")) g_remote_mode = otp::RMODE_CLONE;
-            else if (!strcmp(mode, "client")) g_remote_mode = otp::RMODE_CLIENT;
-            else {
-                printf("bad --remote (rv|clone|client)\n");
-                return 2;
-            }
-        }
-        else {
-            printf("usage: opentruck_server [--bind 127.0.0.1] [--port %u] [--max 32] [--timeout %u] [--name \"text\"]\n"
-                   "                        [--time HH:MM] [--rate 20] [--weather clear|rain] [--rain-chance 0.3] [--traffic off|local|shared|auto] [--handover on|off] [--remote rv|clone|client]\n"
-                   "                        [--description \"text\"] [--mode none|freeroam|convoy|company|roleplay] [--layouts dir] [--verbose]\n"
-                   "  --description, --mode: for the server list. What else it shows (password, traffic, plugins) comes from the server\n"
-                   "  --layouts: prop layout folder (default: layouts next to the exe; _autosave.props is reloaded at start)\n"
-                   "  --time: start the shared time of day (default: adopt the first player's clock); --rate: game s per real s\n"
-                   "          (default 20 = the game on open roads, 3 = in cities; live: `rate <n>` in server_cmd.txt)\n"
-                   "                        [--http 127.0.0.1:42880|off] [--admin-token text]\n"
-                   "  --weather: start weather (default: rolled); --rain-chance: chance of rain per roll (0..1)\n"
-                   "  --traffic: AI traffic of joined players: off (default; their game traffic is held at 0) or local (each\n"
-                   "             player's own unsynced traffic, plus the phase-1 owner relay, docs/09) or auto (local while no\n"
-                   "             other player is within 1500 m, off until they are all over 2000 m away; no relay) or shared\n"
-                   "             (local, and every player sends its own cars; convoy's spawn rule between players, docs/09)\n"
-                   "                        [--auth required|optional] [--allowlist on|off] [--password text] [--max-per-ip 8] [--prop-roles owner,admin]\n"
-                   "  --auth: required (default): players without a player key are refused; optional lets them in\n"
-                   "  --allowlist: on = only the player keys in _allowlist.txt get in (add them with `allow <key> [name]`)\n"
-                   "  --password: players have to type this to join (needs a client that knows passwords and --auth required)\n"
-                   "  --max-per-ip: how many players may join from one address (0 = no limit)\n"
-                   "  --prop-roles: roles that may change props and layouts, with commas between; all = every player\n"
-                   "  --handover: under --traffic shared, a car moves to the player next to it when its owner drives\n"
-                   "              away (default on, docs/09 \"Handover\")\n"
-                   "  --remote: how clients show other players: rv (default; the game's own convoy vehicles, with trailers),\n"
-                   "            clone (a full copy of a player vehicle) or client (each player's config.ini remote_mode)\n"
-                   "  --hz: how often each client sends its position (1..60, default 20; live: `hz <n>` in server_cmd.txt)\n"
-                   "  --http: admin web page + API (kick/ban); token from --admin-token or admin_token.txt next to the exe\n"
-                   "  --plugins: Luau plugin folder (default: plugins next to the exe) or off (Plugins-Plan.md, docs/18)\n"
-                   "  --companies: job point table for ot.jobs.nearest (default: companies.txt next to the exe, docs/11;\n"
-                   "               companies_ets2.txt with --game ets2)\n"
-                   "  --game: ats (default) or ets2; clients of the other game are refused\n"
-                   "  --api-stub <dir>: write the plugin IDE typings (opentruck.luau, opentruck.d.luau) there and exit\n",
-                   otp::DEFAULT_PORT, otp::TIMEOUT_MS);
-            return 2;
-        }
-    }
-    if (!(g_world_time_rate > 0 && g_world_time_rate <= MAX_TIME_RATE)) {
-        printf("bad --rate (above 0, up to %.0f)\n", MAX_TIME_RATE);
-        return 2;
-    }
-    if (g_allowlist_on && !g_auth_required) {
-        printf("--allowlist on needs --auth required\n");
-        return 2;
-    }
-    if (password_on() && !g_auth_required) {
-        printf("--password needs --auth required\n");
-        return 2;
-    }
+    server_options opt;
+    if (int code = options_parse(argc, argv, &opt); code >= 0) return code;
+    g_world_time_rate = opt.rate;
+    g_world_time_known = opt.start_secs >= 0;
+    if (g_world_time_known) g_world_time_secs = opt.start_secs;
     g_world_time_base_ms = now_ms();
-    if (!(g_rain_chance >= 0 && g_rain_chance <= 1)) g_rain_chance = 0.3f;
-    if (start_weather >= 0) weather_set(start_weather == 1, 0, "--weather");
+    if (opt.weather >= 0) weather_set(opt.weather == 1, 0, "--weather");
     else weather_set(random_unit() < g_rain_chance, 0, "start");
-    if (max_players < 1 || max_players > 255) max_players = 32;
-    g_players.resize(max_players);
+    g_players.resize(opt.max_players);
 
-    if (g_layout_dir.empty()) {
-        char exe[MAX_PATH];
-        GetModuleFileNameA(NULL, exe, MAX_PATH);
-        g_layout_dir = exe;
-        g_layout_dir = g_layout_dir.substr(0, g_layout_dir.find_last_of("\\/")) + OT_SLASH "layouts";
-    }
+    if (g_layout_dir.empty()) g_layout_dir = exe_dir() + "layouts";
 #ifdef _WIN32
     WSADATA wsa;
     if (WSAStartup(MAKEWORD(2, 2), &wsa)) {
@@ -621,13 +435,10 @@ int main(int argc, char **argv) {
     g_udp_socket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
-    addr.sin_port = htons((u_short)port);
-    if (inet_pton(AF_INET, bind_ip, &addr.sin_addr) != 1) {
-        printf("bad --bind address '%s' (IPv4 literal)\n", bind_ip);
-        return 1;
-    }
+    addr.sin_port = htons((u_short)opt.port);
+    inet_pton(AF_INET, opt.bind.c_str(), &addr.sin_addr);
     if (g_udp_socket == INVALID_SOCKET || bind(g_udp_socket, (sockaddr *)&addr, sizeof addr)) {
-        printf("bind %s:%d failed (%d)\n", bind_ip, port, WSAGetLastError());
+        printf("bind %s:%d failed (%d)\n", opt.bind.c_str(), opt.port, WSAGetLastError());
         return 1;
     }
 #ifdef _WIN32
@@ -637,8 +448,9 @@ int main(int argc, char **argv) {
     WSAIoctl(g_udp_socket, _WSAIOW(IOC_VENDOR, 12) /* SIO_UDP_CONNRESET */, &off, sizeof off, NULL, 0, &returned, NULL, NULL);
 #endif
     plat_on_quit(on_quit);
-    log_line("opentruck server %s: OTP v%u on %s:%d, %s, max %d players, timeout %u ms", OT_GIT_REV, otp::VERSION, bind_ip,
-             port, games::get(g_game).name, max_players, timeout);
+    log_line("opentruck server %s: OTP v%u on %s:%d, %s, max %d players, timeout %u ms", OT_GIT_REV, otp::VERSION, opt.bind.c_str(),
+             opt.port, games::get(g_game).name, opt.max_players, opt.timeout_ms);
+    if (!opt.note.empty()) log_line("%s", opt.note.c_str());
     log_line("traffic: %s", g_traffic_auto                  ? "auto (local while nobody is within 1500 m, else held at 0)"
                             : g_traffic_mode == otp::TM_OFF ? "off (players' game traffic held at 0)"
                                                             : g_traffic_shared ? "shared (every player's cars relayed)"
@@ -652,15 +464,8 @@ int main(int argc, char **argv) {
     log_line("props: %s; layouts in %s",
              restored < 0 ? "no autosave" : (std::to_string(restored) + " restored from _autosave").c_str(), g_layout_dir.c_str());
     jobs_load();
-    if (companies_file.empty()) {
-        char exe[MAX_PATH];
-        GetModuleFileNameA(NULL, exe, MAX_PATH);
-        companies_file = exe;
-        companies_file = companies_file.substr(0, companies_file.find_last_of("\\/")) +
-                         (g_game == games::ATS ? std::string(OT_SLASH "companies.txt")
-                                               : std::string(OT_SLASH "companies_") + games::get(g_game).key + ".txt");
-    }
-    companies_load(companies_file);
+    companies_load(!opt.companies.empty() ? opt.companies
+                   : exe_dir() + (g_game == games::ATS ? std::string("companies.txt") : std::string("companies_") + games::get(g_game).key + ".txt"));
     bans_load();
     roles_load();
     allowlist_load();
@@ -671,23 +476,11 @@ int main(int argc, char **argv) {
     reports_load();
     chat_filter_load();
     g_start_ms = now_ms();
-    token_load(admin_token);
-    if (!http_start(http_spec)) return 1;
-    if (g_cmd_file.empty()) {
-        char exe[MAX_PATH];
-        GetModuleFileNameA(NULL, exe, MAX_PATH);
-        char *slash = strrchr(exe, OT_SLASH_C);
-        if (slash) slash[1] = 0;
-        g_cmd_file = std::string(exe) + "server_cmd.txt";
-    }
+    token_load(opt.admin_token.empty() ? nullptr : opt.admin_token.c_str());
+    if (!http_start(opt.http.c_str())) return 1;
+    g_cmd_file = opt.cmd.empty() ? exe_dir() + "server_cmd.txt" : opt.cmd;
     log_line("jobs: admin commands from %s", g_cmd_file.c_str());
-    if (plugin_dir.empty()) {
-        char exe[MAX_PATH];
-        GetModuleFileNameA(NULL, exe, MAX_PATH);
-        plugin_dir = exe;
-        plugin_dir = plugin_dir.substr(0, plugin_dir.find_last_of("\\/")) + OT_SLASH "plugins";
-    }
-    plugins_start(plugin_dir == "off" ? "" : plugin_dir);
+    plugins_start(opt.plugins == "off" ? "" : opt.plugins.empty() ? exe_dir() + "plugins" : opt.plugins);
 
     uint64_t next_tick_ms = 0, next_stats_ms = now_ms() + 10000, next_resend_ms = 0, next_cmd_ms = 0, next_jobs_ms = 0;
     while (!g_quit_requested) {
@@ -731,7 +524,7 @@ int main(int argc, char **argv) {
             if (next_tick_ms <= now) next_tick_ms = now + 100;  // the first one, or far behind: don't catch up in a burst
             for (auto &player : g_players) {
                 if (!player.used) continue;
-                if (now - player.last_receive_ms > timeout) {
+                if (now - player.last_receive_ms > opt.timeout_ms) {
                     remove_player(player, otp::RM_TIMEOUT);
                     continue;
                 }

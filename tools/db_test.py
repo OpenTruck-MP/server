@@ -67,7 +67,7 @@ def save(value):
 
 
 out = open(log, 'w')
-srv = subprocess.Popen([EXE, '--port', str(PORT), '--http', 'off', '--plugins', os.path.join(tmp, 'plugins'), '--layouts', tmp,
+srv = subprocess.Popen([EXE, '--config', 'off', '--port', str(PORT), '--http', 'off', '--plugins', os.path.join(tmp, 'plugins'), '--layouts', tmp,
                         '--cmd', os.path.join(tmp, 'cmd.txt')], stdout=out, stderr=out, cwd=tmp)
 try:
     check(wait('[db] done'), 'the test plugin ran to the end')

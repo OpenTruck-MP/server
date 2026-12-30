@@ -313,6 +313,7 @@ bool password_on();
 const uint8_t *password_salt();              // goes out with the challenge
 bool password_join_ok(const sockaddr_in &from, uint8_t join_flags, uint8_t *code, std::string *reason);  // before the challenge
 bool password_proof_ok(const player_slot &player, const uint8_t *body, int body_len, std::string *reason);  // AUTH_PROOF, after key_proven
+int password_key_print(const char *text, const char *salt_hex);  // --password-key, for tools/password_test.py
 void password_tick();                        // forgets old wrong tries
 
 // ---- admin/allowlist.cpp: only listed player keys get in (docs/04 "Allowlist") ----

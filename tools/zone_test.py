@@ -60,7 +60,7 @@ tmp = tempfile.mkdtemp(prefix='ot_zones_')
 shutil.copytree(os.path.join(TOOLS, 'plugin_tests', 'zones'), os.path.join(tmp, 'plugins', 'zones'))
 log_path, cmd = os.path.join(tmp, 'server.log'), os.path.join(tmp, 'cmd.txt')
 with open(log_path, 'w') as out:
-    srv = subprocess.Popen([EXE, '--port', str(PORT), '--auth', 'optional', '--http', 'off', '--plugins', os.path.join(tmp, 'plugins'),
+    srv = subprocess.Popen([EXE, '--config', 'off', '--port', str(PORT), '--auth', 'optional', '--http', 'off', '--plugins', os.path.join(tmp, 'plugins'),
                             '--layouts', tmp, '--cmd', cmd], stdout=out, stderr=out)
 players, seen = [], 0
 

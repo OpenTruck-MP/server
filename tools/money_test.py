@@ -40,7 +40,7 @@ def check(ok, what):
 def start(n, *args):
     log = os.path.join(tmp, f'server{n}.log')
     with open(log, 'w') as out:
-        p = subprocess.Popen([EXE, '--port', str(PORT), '--http', 'off', '--plugins', os.path.join(tmp, 'plugins'), '--layouts', tmp,
+        p = subprocess.Popen([EXE, '--config', 'off', '--port', str(PORT), '--http', 'off', '--plugins', os.path.join(tmp, 'plugins'), '--layouts', tmp,
                               '--cmd', os.path.join(tmp, 'cmd.txt'), *args], stdout=out, stderr=out)
     time.sleep(1)
     return p, log

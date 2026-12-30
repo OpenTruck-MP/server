@@ -38,7 +38,7 @@ def check(ok, what):
 
 def slow_key(password, salt):
     if (password, salt) not in keys:
-        keys[password, salt] = bytes.fromhex(subprocess.run([EXE, '--password-key', password, salt.hex()], capture_output=True, text=True).stdout)
+        keys[password, salt] = bytes.fromhex(subprocess.run([EXE, '--config', 'off', '--password-key', password, salt.hex()], capture_output=True, text=True).stdout)
     return keys[password, salt]
 
 
@@ -100,7 +100,7 @@ def start(port, *args):
     folder = os.path.join(tmp, str(port))
     os.makedirs(folder)
     out = open(os.path.join(folder, 'log'), 'w')
-    return subprocess.Popen([EXE, '--port', str(port), '--http', 'off', '--plugins', 'off', '--layouts', folder, '--cmd', os.path.join(folder, 'cmd.txt'),
+    return subprocess.Popen([EXE, '--config', 'off', '--port', str(port), '--http', 'off', '--plugins', 'off', '--layouts', folder, '--cmd', os.path.join(folder, 'cmd.txt'),
                              *args], stdout=out, stderr=out)
 
 
@@ -116,7 +116,7 @@ try:
     time.sleep(0.8)
     for args, want in ((['--password', ''], 'bad --password'), (['--password', 'x' * 65], 'bad --password'), (['--password', 'caf\u00e9'], 'bad --password'),
                        (['--password', 'a', '--auth', 'optional'], 'needs --auth required')):
-        got = subprocess.run([EXE, '--port', '43142', *args], capture_output=True, text=True, timeout=5)
+        got = subprocess.run([EXE, '--config', 'off', '--port', '43142', *args], capture_output=True, text=True, timeout=5)
         check(got.returncode == 2 and want in got.stdout, f'{args} is refused: {got.stdout.strip()}')
     check(info(PORT) == b'\0\1' and info(OPEN_PORT) == b'\0\0', 'the server list can see which one has a password')
 

@@ -137,7 +137,7 @@ if ONLINE:  # its own plugin: http_a uses up its 60 a minute
 settings_file = os.path.join(tmp, 'plugin_settings', 'http_a.toml')
 flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == 'nt' else 0
 with open(log, 'w') as out:
-    srv = subprocess.Popen([EXE, '--port', str(PORT), '--http', 'off', '--plugins', os.path.join(tmp, 'plugins'), '--layouts', tmp,
+    srv = subprocess.Popen([EXE, '--config', 'off', '--port', str(PORT), '--http', 'off', '--plugins', os.path.join(tmp, 'plugins'), '--layouts', tmp,
                             '--cmd', os.path.join(tmp, 'cmd.txt')], stdout=out, stderr=out, creationflags=flags)
 try:
     check(wait('off: false the host', 4), 'off until the host turns it on')

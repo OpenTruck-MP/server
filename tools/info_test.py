@@ -33,7 +33,7 @@ def start(port, *args, plugins='off'):
     folder = os.path.join(tmp, str(port))
     os.makedirs(folder)
     out = open(os.path.join(folder, 'log'), 'w')
-    servers.append(subprocess.Popen([EXE, '--port', str(port), '--http', 'off', '--plugins', plugins, '--layouts', folder,
+    servers.append(subprocess.Popen([EXE, '--config', 'off', '--port', str(port), '--http', 'off', '--plugins', plugins, '--layouts', folder,
                                      '--cmd', os.path.join(folder, 'cmd.txt'), *args], stdout=out, stderr=out))
 
 
@@ -63,7 +63,7 @@ start(43145, '--name', 'n' * 90, '--description', 'd' * 120, '--traffic', 'auto'
 start(43146, '--description', 'caf\u00e9', '--traffic', 'local')
 try:
     for args, want in ((['--description', 'd' * 121], 'bad --description'), (['--description', 'two\nlines'], 'bad --description'), (['--mode', 'fun'], 'bad --mode')):
-        got = subprocess.run([EXE, '--port', '43147', *args], capture_output=True, text=True, timeout=5)
+        got = subprocess.run([EXE, '--config', 'off', '--port', '43147', *args], capture_output=True, text=True, timeout=5)
         check(got.returncode == 2 and want in got.stdout, f'refused: {got.stdout.strip()}')
     time.sleep(0.8)
     a, b, c, d = (ask(port) for port in (43143, 43144, 43145, 43146))

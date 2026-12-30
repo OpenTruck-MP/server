@@ -179,7 +179,7 @@ def run_server(a):
         tmp = tempfile.mkdtemp(prefix='ot_fuzz_')
         log_path, log_start = os.path.join(tmp, 'server.log'), 0
         log = open(log_path, 'w')
-        srv = subprocess.Popen([a.exe, '--auth', 'optional', '--prop-roles', 'all', '--port', str(a.port), '--http', 'off', '--plugins', 'off', '--layouts', tmp, '--cmd',
+        srv = subprocess.Popen([a.exe, '--config', 'off', '--auth', 'optional', '--prop-roles', 'all', '--port', str(a.port), '--http', 'off', '--plugins', 'off', '--layouts', tmp, '--cmd',
                                 os.path.join(tmp, 'cmd.txt'), '--traffic', 'shared'], stdout=log, stderr=subprocess.STDOUT)
     try:
         time.sleep(0.5)

@@ -119,7 +119,7 @@ def models(lines, answer):
 
 players = []
 with open(log, 'w') as out:
-    srv = subprocess.Popen([EXE, '--port', str(PORT), '--http', 'off', '--plugins', os.path.join(tmp, 'plugins'), '--layouts', tmp,
+    srv = subprocess.Popen([EXE, '--config', 'off', '--port', str(PORT), '--http', 'off', '--plugins', os.path.join(tmp, 'plugins'), '--layouts', tmp,
                             '--cmd', os.path.join(tmp, 'cmd.txt'), '--prop-roles', 'all'], stdout=out, stderr=out)
 try:
     time.sleep(0.7)

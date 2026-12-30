@@ -38,6 +38,8 @@ If CMake says `shared/ is empty`, run `git submodule update --init`.
 opentruck_server --bind 0.0.0.0 --name "My server"
 ```
 
+The first start makes `server_config.toml` next to the server, you can put your settings in there instead.
+
 Without `--bind` only your own PC can join. For players outside your network, forward UDP port 42870.
 
 - `--traffic shared` gives everyone the same AI cars (still being tested, the default is no AI cars)
@@ -69,6 +71,7 @@ The scripts in `tools/` need Python 3 and nothing else. These start their own se
 ```
 python tools/chat_test.py
 python tools/mod_test.py
+python tools/config_test.py
 python tools/layout_test.py
 python tools/attach_test.py
 python tools/guard_test.py

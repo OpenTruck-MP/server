@@ -42,7 +42,7 @@ def run(busy):
     global fails
     log = os.path.join(tmp, f'{busy}.log')
     with open(log, 'w') as out:
-        srv = subprocess.Popen([EXE, '--port', str(PORT), '--http', 'off', '--plugins', os.path.join(tmp, 'plugins'), '--layouts', tmp,
+        srv = subprocess.Popen([EXE, '--config', 'off', '--port', str(PORT), '--http', 'off', '--plugins', os.path.join(tmp, 'plugins'), '--layouts', tmp,
                                 '--cmd', os.path.join(tmp, 'cmd.txt')], stdout=out, stderr=out)
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     found, end = None, time.monotonic() + 14

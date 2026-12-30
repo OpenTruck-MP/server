@@ -131,7 +131,7 @@ def main():
     cmd_file = os.path.join(tmp, 'server_cmd.txt')
     log_path = os.path.join(tmp, 'server.log')
     log = open(log_path, 'w')
-    srv = subprocess.Popen([a.exe, '--auth', 'optional', '--prop-roles', 'all', '--port', str(a.port), '--http', 'off', '--plugins', 'off', '--layouts', tmp,
+    srv = subprocess.Popen([a.exe, '--config', 'off', '--auth', 'optional', '--prop-roles', 'all', '--port', str(a.port), '--http', 'off', '--plugins', 'off', '--layouts', tmp,
                             '--cmd', cmd_file], stdout=log, stderr=subprocess.STDOUT)
 
     def server_cmd(line):

@@ -1,0 +1,43 @@
+// The server_config.toml a server makes when it has none (options.cpp fills in @BIND@ and @NAME@). tools/config_test.py starts
+// a server with every line in it switched on.
+#pragma once
+
+static const char *const CONFIG_TEMPLATE = R"TOML(# Settings for this opentruck server. Restart it after you change something.
+# Take the # away in front of a line to use it. The lines with a # are examples, not always the default.
+# What each one does: https://opentruck.xyz/docs/server-options
+
+# "0.0.0.0" = everyone can reach it, "127.0.0.1" = only this PC
+bind = @BIND@
+name = @NAME@
+
+# port = 42870
+# description = "Convoys every evening at 20:00"
+# freeroam, convoy, company or roleplay
+# mode = "freeroam"
+# max = 16
+# "ats" or "ets2"
+# game = "ats"
+
+# Who gets in, and what they can do
+# allowlist = true
+# max-per-ip = 4
+# prop-roles = ["owner", "admin"]
+
+# Time and weather
+# time = "08:00"
+# rate = 20
+# weather = "clear"
+# rain-chance = 0.3
+
+# AI cars: "off", "local", "auto" or "shared"
+# traffic = "local"
+
+# How often players send their position, per second
+# hz = 20
+
+# The admin page, false turns it off
+# http = "127.0.0.1:42880"
+# plugins = "plugins"
+# layouts = "layouts"
+# verbose = true
+)TOML";

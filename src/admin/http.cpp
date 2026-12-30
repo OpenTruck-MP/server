@@ -7,6 +7,7 @@
 #include <time.h>
 #include <map>
 
+#include "../options.h"
 #include "../server.h"
 #include "json.h"
 
@@ -197,12 +198,6 @@ void http_poll(fd_set &readable) {
             i++;
         }
     }
-}
-static std::string exe_dir() {
-    char exe[MAX_PATH];
-    GetModuleFileNameA(NULL, exe, MAX_PATH);
-    std::string dir = exe;
-    return dir.substr(0, dir.find_last_of("\\/") + 1);
 }
 // --admin-token, else admin_token.txt next to the exe (a random 32-hex-digit token is written there the first time).
 void token_load(const char *given) {

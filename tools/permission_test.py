@@ -102,7 +102,7 @@ class Player(threading.Thread):
 
 def start():
     with open(log, 'a') as out:
-        p = subprocess.Popen([EXE, '--port', str(PORT), '--http', 'off', '--plugins', os.path.join(tmp, 'plugins'), '--layouts', tmp,
+        p = subprocess.Popen([EXE, '--config', 'off', '--port', str(PORT), '--http', 'off', '--plugins', os.path.join(tmp, 'plugins'), '--layouts', tmp,
                               '--cmd', os.path.join(tmp, 'cmd.txt')], stdout=out, stderr=out)
     time.sleep(1)
     return p

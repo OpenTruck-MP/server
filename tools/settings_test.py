@@ -49,7 +49,7 @@ def reload(want, what):
 
 
 with open(log, 'w') as out:
-    srv = subprocess.Popen([EXE, '--port', '43134', '--http', 'off', '--plugins', os.path.join(tmp, 'plugins'), '--layouts', tmp,
+    srv = subprocess.Popen([EXE, '--config', 'off', '--port', '43134', '--http', 'off', '--plugins', os.path.join(tmp, 'plugins'), '--layouts', tmp,
                             '--cmd', os.path.join(tmp, 'cmd.txt')], stdout=out, stderr=out)
 try:
     time.sleep(1)
