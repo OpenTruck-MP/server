@@ -589,6 +589,7 @@ int main(int argc, char **argv) {
             traffic_handover_tick(traffic_shared_on());
             expire_removed_sessions();
             chat_tick();
+            command_list_tick();
             plugins_tick();
             zone_label_tick();
             rules_tick();

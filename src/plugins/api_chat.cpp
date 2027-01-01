@@ -92,6 +92,13 @@ bool plugins_command(const player_slot &player, const std::string &cmd, const st
     return false;
 }
 
+std::map<std::string, std::string> plugins_commands() {
+    std::map<std::string, std::string> out;
+    for (plugin *p : plugins_loaded())
+        for (auto &[name, command] : p->commands) out.emplace(name, command.help);  // the first plugin's runs
+    return out;
+}
+
 std::string plugins_command_help() {
     std::string out;
     for (plugin *p : plugins_loaded())

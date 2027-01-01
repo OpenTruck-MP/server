@@ -480,6 +480,7 @@ void chat_tick();                                                   // 100 ms ti
 void chat_player_left(const player_slot &gone);
 std::string chat_clean(const std::string &text);         // valid UTF-8 without control characters, trimmed, <= MAX_CHAT bytes
 player_slot *chat_find_player(const std::string &query);  // an id, a name or the start of one; null = nobody, or more than one
+void command_list_tick();  // command_list.cpp: which commands each player may use, for their chat (COMMANDS)
 // chat_filter.cpp: <layouts>\_chat_filter.txt. false = don't send it (they are told); may put stars in *text.
 void chat_filter_load();
 void chat_filter_tick();
@@ -591,6 +592,7 @@ void plugins_fined(const player_slot &player, double amount, double paid, const 
 void plugins_pause(const player_slot &player, bool paused);  // SF_PAUSED changed in their STATE: onPause / onResume
 // "/cmd args": true = a plugin handled it (else built-ins, else "Unknown command").
 bool plugins_command(const player_slot &player, const std::string &cmd, const std::string &args);
+std::map<std::string, std::string> plugins_commands();  // name -> help
 std::string plugins_command_help();  // "/x <help>, /y" for /help; "" = no plugin commands
 
 // ---- secure_login.cpp: the secure login (shared/secure.h) ----
