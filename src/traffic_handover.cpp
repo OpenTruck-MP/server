@@ -5,12 +5,13 @@
 // which the server relays to the TC_SHARED clients (header.player = B): A destroys its copy, the others rename the car.
 // Packets get lost: an offer without an answer goes out again (who took the car already says done again), and an owner who still
 // reports a car that went to somebody else hears about it again. Until then their car isn't offered or passed on as a new one.
-// --handover-pause: a paused game's cars stand still, so 4 times a second they go to whoever is playing within 300 m, shared out
-// between several. A paused player never gets one. A car that nobody can take is given up: its owner stops sending it.
+// --handover-pause: a paused game's cars stand still, so they go at once to whoever is playing within 300 m, the nearest first,
+// shared out between several. A paused player never gets one. A car that nobody can take is given up: its owner stops sending it.
 // Single thread.
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <algorithm>
 
 #include "server.h"
 
@@ -22,9 +23,8 @@ constexpr int OFFERS_PER_TICK = 8;
 constexpr uint64_t OFFER_AGAIN_MS = 2000, GIVEN_MS = 60000;
 constexpr int OFFER_TRIES = 4;
 bool g_traffic_handover_pause = false;  // --handover-pause on|off
-constexpr uint64_t PAUSE_TICK_MS = 250, PAUSE_WAIT_MS = 500;  // a quick Esc doesn't move anything
-constexpr uint64_t PAUSE_RETRY_MS = 1000;  // after a refusal
-constexpr int PAUSE_OFFERS = 4, PAUSE_REFUSALS = 4;  // per tick; then it's given up
+constexpr uint64_t PAUSE_SETTLE_MS = 500, PAUSE_RETRY_MS = 300;  // like SETTLE_MS; after a refusal
+constexpr int PAUSE_OFFERS = 8, PAUSE_REFUSALS = 10;  // per tick (10 a second); then it's given up
 constexpr double CAR_COSTS = 5, REFUSED_COSTS = 1000;  // metres: each car a player already drives, and having refused this one
 
 struct seen_car {             // a sender's car as of its last TRAFFIC_STATE
@@ -115,15 +115,19 @@ static void refused_paused(seen_car &seen, uint16_t by, uint64_t now) {
     if (++seen.refusals == PAUSE_REFUSALS) seen.lock_until_ms = now;
 }
 static void pause_tick(uint64_t now) {
-    static uint64_t next_ms;
-    if (now < next_ms) return;
-    next_ms = now + PAUSE_TICK_MS;
     std::map<uint16_t, int> drives;  // cars per player, with the ones on offer to them
     for (auto &[key, seen] : g_seen) {
         if (now - seen.at_ms <= FRESH_MS) drives[(uint16_t)(key >> 32)]++;
         if (seen.offered_to) drives[seen.offered_to]++;
     }
-    int offers = 0;
+    struct offer {
+        double dist;
+        player_slot *to;
+        uint16_t from;
+        uint32_t car;
+        seen_car *seen;
+    };
+    std::vector<offer> offers;
     for (auto &[key, seen] : g_seen) {
         uint16_t from_id = (uint16_t)(key >> 32);
         uint32_t car = (uint32_t)key;
@@ -134,7 +138,7 @@ static void pause_tick(uint64_t now) {
             seen.refused_by = 0;
             continue;
         }
-        if (now - from->paused_ms < PAUSE_WAIT_MS || now - seen.at_ms > FRESH_MS || now - seen.first_ms < SETTLE_MS) continue;
+        if (now - seen.at_ms > FRESH_MS || now - seen.first_ms < PAUSE_SETTLE_MS) continue;
         if (seen.offered_to && !find_player(seen.offered_to)) seen.offered_to = 0, seen.lock_until_ms = now;  // left
         if (now < seen.lock_until_ms) continue;
         if (seen.offered_to) {  // never answered
@@ -148,7 +152,6 @@ static void pause_tick(uint64_t now) {
             seen.lock_until_ms = now + TICK_MS;
             continue;
         }
-        if (offers >= PAUSE_OFFERS) continue;
         player_slot *best = nullptr;
         double best_cost = 1e18, best_dist = 0;
         for (auto &other : g_players) {
@@ -158,10 +161,14 @@ static void pause_tick(uint64_t now) {
             if (dist < TAKE_WITHIN && cost < best_cost) best = &other, best_cost = cost, best_dist = dist;
         }
         if (!best) continue;  // everyone else is away or paused too: it stays where it is
-        offer_to(*best, from_id, car, seen, now);
         drives[best->id]++;
-        offers++;
-        log_line("traffic handover: player %u is paused, offering car %u to player %u (%.0f m)", from_id, car, best->id, best_dist);
+        offers.push_back({best_dist, best, from_id, car, &seen});
+    }
+    std::sort(offers.begin(), offers.end(), [](const offer &a, const offer &b) { return a.dist < b.dist; });
+    if (offers.size() > PAUSE_OFFERS) offers.resize(PAUSE_OFFERS);
+    for (const offer &o : offers) {
+        offer_to(*o.to, o.from, o.car, *o.seen, now);
+        log_line("traffic handover: player %u is paused, offering car %u to player %u (%.0f m)", o.from, o.car, o.to->id, o.dist);
     }
 }
 

@@ -90,12 +90,13 @@ def owner_pauses():  # --handover-pause: anna pauses right next to her cars
     a.x, b.x, c.x, a.cars = 0.0, 200.0, 250.0, (1, 2, 3, 4)
     go(players, 3)
     check(not any(heard(p) for p in players), 'nothing moves while she drives')
-    b.paused, a.paused = 1, 1
-    go(players, 0.35)
-    check(not any(heard(p) for p in players), 'a quick Esc moves nothing')
-    go(players, 1.5)
+    b.paused = 1
+    go(players, 0.3)
+    a.paused = 1
+    go(players, 0.5)
+    check(len(heard(c)) == 4, 'all four are on offer within half a second')
     check(not heard(b), 'a paused player gets no cars')
-    check(sorted(o[3] for o in heard(c)) == [1, 2, 3, 4], 'the one who plays gets all four')
+    check(sorted(o[3] for o in heard(c)) == [1, 2, 3, 4] and not heard(a), 'the one who plays gets all four')
     for n in (1, 2, 3):
         c.send(HANDOVER, H.pack(DONE, a.id, n, 100 + n))
     c.send(HANDOVER, H.pack(NO, a.id, 4, 0))
@@ -111,7 +112,7 @@ def owner_pauses():  # --handover-pause: anna pauses right next to her cars
         for h in heard(c):
             asked += 1
             c.send(HANDOVER, H.pack(NO, a.id, h[3], 0))
-    check((0, NO, a.id, 4, 0) in heard(a) and 2 <= asked <= 4, 'nobody can take the fourth: she is told to stop sending it (after %d more offers)' % asked)
+    check((0, NO, a.id, 4, 0) in heard(a) and 7 <= asked <= 12, 'nobody can take the fourth: she is told to stop sending it (after %d more offers)' % asked)
     a.cars = ()
     a.send(REMOVE, struct.pack('<BHI', 0, 1, 4))
     go(players, 1)
@@ -128,7 +129,7 @@ def owner_pauses():  # --handover-pause: anna pauses right next to her cars
     b.x = c.x = 100.0
     go(players, 3)
     a.paused = 1
-    go(players, 2.5)
+    go(players, 1.5)  # (unanswered offers come again after 2 s)
     check(len(heard(b)) == len(heard(c)) == 5, 'two next to her: half each (%d and %d)' % (len(heard(b)), len(heard(c))))
     a.paused = 0
     go(players, 1)

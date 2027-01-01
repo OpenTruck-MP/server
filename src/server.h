@@ -44,7 +44,6 @@ struct player_slot {
     uint8_t traffic_caps = 0;            // the otp::TC_* it sent (TC_HANDOVER: takes and gives away cars, traffic_handover.cpp)
     bool on_map = false;                 // its last MAP_SHARE: may be on the public map (mapfeed.cpp)
     uint8_t state_flags = 0;
-    uint64_t paused_ms = 0;  // when SF_PAUSED last came on
     double pos[3] = {};
     float speed = 0;
     float q[4] = {1, 0, 0, 0}, vel[3] = {};  // last STATE: orientation (w, x, y, z), world m/s
@@ -256,7 +255,7 @@ extern bool g_traffic_handover_pause;  // --handover-pause on|off: a paused play
 bool traffic_handover_given(const player_slot &player, uint32_t car);  // somebody else has this car of theirs now (tells them again)
 void traffic_handover_saw(const player_slot &player, const uint8_t *body, int body_len);  // a relayed TRAFFIC_STATE body
 void traffic_handover_forget(uint16_t player, const uint32_t *cars, int count, bool all);
-void traffic_handover_tick(bool shared);  // every server tick (it runs once a second, for paused players 4 times)
+void traffic_handover_tick(bool shared);  // every server tick (it runs once a second, for paused players every time)
 void on_traffic_handover(player_slot &sender, const uint8_t *body, int body_len);
 void traffic_handover_stats();
 

@@ -403,7 +403,6 @@ void on_packet(const sockaddr_in &from, uint8_t *packet, int len) {
                                                     : (state.flags & otp::SF_PAUSED) != 0;
             sender->state_flags = state.flags;
             sender->have_state = true;
-            if (pause_changed && (state.flags & otp::SF_PAUSED)) sender->paused_ms = now_ms();
             if (pause_changed) plugins_pause(*sender, (state.flags & otp::SF_PAUSED) != 0);
             sender->last_state_ms = now_ms();
         }
