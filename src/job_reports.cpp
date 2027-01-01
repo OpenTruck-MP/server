@@ -6,8 +6,8 @@
 #include <algorithm>
 #include <set>
 
-#include "otvalid.h"
 #include "server.h"
+#include "otvalid.h"
 
 namespace {
 constexpr double AT_COMPANY = 500;       // metres from a job point that still count as there
