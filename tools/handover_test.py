@@ -84,9 +84,9 @@ def packets_lost():
 
 
 def owner_pauses():  # --handover-pause: anna pauses right next to her cars
-    srv = Server(43166, '--max-per-ip', '0', '--traffic', 'shared', '--handover-pause', 'on')
+    srv = Server(43166, '--max-per-ip', '0', '--traffic', 'shared')
     a, b, c = players = [Trucker(43166, n, Key()) for n in ('anna', 'ben', 'carl')]
-    check(all(p.join() for p in players), 'three players, --handover-pause on')
+    check(all(p.join() for p in players), 'three players, --handover-pause is on by default')
     a.x, b.x, c.x, a.cars = 0.0, 200.0, 250.0, (1, 2, 3, 4)
     go(players, 3)
     check(not any(heard(p) for p in players), 'nothing moves while she drives')
@@ -141,14 +141,14 @@ def owner_pauses():  # --handover-pause: anna pauses right next to her cars
 
 
 def pause_option_off():
-    srv = Server(43167, '--max-per-ip', '0', '--traffic', 'shared')
+    srv = Server(43167, '--max-per-ip', '0', '--traffic', 'shared', '--handover-pause', 'off')
     a, b = players = [Trucker(43167, n, Key()) for n in ('anna', 'ben')]
-    check(all(p.join() for p in players), 'two players, without the option')
+    check(all(p.join() for p in players), 'two players, --handover-pause off')
     a.x, b.x, a.cars = 0.0, 50.0, (1,)
     go(players, 3)
     a.paused = 1
     go(players, 3)
-    check(not heard(b), 'off by default: a pause moves nothing')
+    check(not heard(b), 'off: a pause moves nothing')
 
 
 def run(part):

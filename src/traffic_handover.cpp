@@ -22,7 +22,7 @@ constexpr uint64_t SETTLE_MS = 2000;  // no offer for a car seen for less than t
 constexpr int OFFERS_PER_TICK = 8;
 constexpr uint64_t OFFER_AGAIN_MS = 2000, GIVEN_MS = 60000;
 constexpr int OFFER_TRIES = 4;
-bool g_traffic_handover_pause = false;  // --handover-pause on|off
+bool g_traffic_handover_pause = true;  // --handover-pause on|off
 constexpr uint64_t PAUSE_SETTLE_MS = 500, PAUSE_RETRY_MS = 300;  // like SETTLE_MS; after a refusal
 constexpr int PAUSE_OFFERS = 8, PAUSE_REFUSALS = 10;  // per tick (10 a second); then it's given up
 constexpr double CAR_COSTS = 5, REFUSED_COSTS = 1000;  // metres: each car a player already drives, and having refused this one

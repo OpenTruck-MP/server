@@ -140,7 +140,7 @@ static void usage() {
            "            player keeps their own. --speed-limit is in km/h. --game-jobs off: only jobs from the server\n"
            "  --handover: under --traffic shared, a car moves to the player next to it when its owner drives\n"
            "              away (default on, docs/09 \"Handover\")\n"
-           "  --handover-pause: and when its owner pauses the game (default off; live: `handover-pause on` in server_cmd.txt)\n"
+           "  --handover-pause: and when its owner pauses the game (default on; live: `handover-pause off` in server_cmd.txt)\n"
            "  --remote: how clients show other players: rv (default; the game's own convoy vehicles, with trailers),\n"
            "            clone (a full copy of a player vehicle) or client (each player's config.ini remote_mode)\n"
            "  --hz: how often each client sends its position (1..60, default 20; live: `hz <n>` in server_cmd.txt)\n"
