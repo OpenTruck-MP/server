@@ -44,7 +44,7 @@ if PART == 'dispatcher':
     shutil.copytree(dispatcher, os.path.join(tmp, 'plugins', 'dispatcher'))
     os.makedirs(os.path.join(tmp, 'plugin_settings'))
     with open(os.path.join(tmp, 'plugin_settings', 'dispatcher.toml'), 'w') as f:
-        f.write('enabled = true\nonly_dispatched = true\n')
+        f.write('enabled = true\nonly_dispatched = true\ndlc = true\n')
 log = os.path.join(tmp, 'server.log')
 
 
@@ -304,7 +304,7 @@ try:
         eve.hello()
         console(f'role set {eve.id} boss')
         run(5.5)
-        check(eve.item('from')['type'] == SELECT and len(eve.item('from')['options']) > 40 and len(eve.item('drivers')['options']) == 2, 'a dispatcher also the cities and drivers', eve.texts())
+        check(eve.item('from')['type'] == SELECT and len(eve.item('from')['options']) > 280 and len(eve.item('drivers')['options']) == 2, 'a dispatcher also the cities and drivers', eve.texts())
         check(eve.item('send')['flags'] and eve.item('auto')['flags'], 'nothing to send yet', eve.item('send'))
         bob.press('send')
         bob.press('auto')
