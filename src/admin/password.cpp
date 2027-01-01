@@ -37,7 +37,7 @@ bool password_set(const std::string &text) {
         uint32_t random = plat_random_u32();
         memcpy(g_salt + i, &random, 4);
     }
-    password::make_key(text, g_salt, g_key);
+    password::make_key(text, g_salt, g_key, password::OLD_KB, password::OLD_PASSES);
     password::make_key(text, g_salt, g_secure_key, password::SECURE_KB, password::SECURE_PASSES);
     g_on = true;
     return true;
