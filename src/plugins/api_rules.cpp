@@ -11,13 +11,14 @@ struct rule_name {
     const char *name;
     otp::rule_id id;
 };
-const rule_name NAMES[] = {{"fatigue", otp::RULE_FATIGUE}, {"fines", otp::RULE_FINES}, {"fuel", otp::RULE_FUEL}, {"speedLimit", otp::RULE_SPEED_LIMIT}, {"trafficDensity", otp::RULE_TRAFFIC_DENSITY}};
+const rule_name NAMES[] = {{"fatigue", otp::RULE_FATIGUE}, {"fines", otp::RULE_FINES}, {"fuel", otp::RULE_FUEL}, {"speedLimit", otp::RULE_SPEED_LIMIT}, {"trafficDensity", otp::RULE_TRAFFIC_DENSITY},
+                           {"gameJobs", otp::RULE_GAME_JOBS}};
 
 otp::rule_id rule_arg(lua_State *L) {
     const char *name = luaL_checkstring(L, 1);
     for (auto &known : NAMES)
         if (!strcmp(name, known.name)) return known.id;
-    luaL_error(L, "rules: no rule '%s', there is fatigue, fines, fuel, speedLimit and trafficDensity", name);
+    luaL_error(L, "rules: no rule '%s', there is fatigue, fines, fuel, speedLimit, trafficDensity and gameJobs", name);
 }
 int l_get(lua_State *L) {
     otp::rule_id id = rule_arg(L);
@@ -51,8 +52,9 @@ const sub_fn RULES[] = {
 
 void build_rules_api(lua_State *L, api_doc *doc) {
     if (doc)
-        doc->types.push_back({"RuleName", "\"fatigue\" | \"fines\" | \"fuel\" | \"speedLimit\" | \"trafficDensity\"",
-                              "fatigue, fines and fuel are true or false. speedLimit is in km/h, false = no limiter. trafficDensity is 0 to 10."});
+        doc->types.push_back({"RuleName", "\"fatigue\" | \"fines\" | \"fuel\" | \"speedLimit\" | \"trafficDensity\" | \"gameJobs\"",
+                              "fatigue, fines and fuel are true or false. speedLimit is in km/h, false = no limiter. trafficDensity is 0 to 10. "
+                              "gameJobs false = the game's job lists only have this server's jobs."});
     add_table(L, doc, "rules", "Game settings the server decides for everyone (docs/18 \"Rules\").", RULES, std::size(RULES));
 }
 }  // namespace plugin_host

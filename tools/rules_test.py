@@ -19,7 +19,7 @@ import time
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 EXE = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(TOOLS), 'build', 'server', 'Release', 'opentruck_server.exe')
 JOIN, WELCOME, KEEPALIVE, INFO_REQ, INFO, CHAT_SEND, RULES = 1, 2, 5, 8, 9, 0x60, 0x77
-FATIGUE, FINES, FUEL, LIMIT, DENSITY = 1, 2, 3, 4, 5
+FATIGUE, FINES, FUEL, LIMIT, DENSITY, GAME_JOBS = 1, 2, 3, 4, 5, 7
 HDR = struct.Struct('<HBBIHH')
 fails, servers = 0, []
 tmp = tempfile.mkdtemp(prefix='ot_rules_')
@@ -100,16 +100,16 @@ shutil.copytree(os.path.join(TOOLS, 'plugin_tests', 'rules'), os.path.join(tmp, 
 start(43193)
 start(43194, '--fatigue', 'off', '--fines', 'on', '--fuel', 'player', '--speed-limit', '65mph', '--traffic-density', '5', plugins=os.path.join(tmp, 'plugins'))
 try:
-    for args in (('--fatigue', 'maybe'), ('--speed-limit', '5'), ('--speed-limit', '0'), ('--speed-limit', '90 miles'), ('--traffic-density', '11'), ('--traffic-density', '2.5'), ('--traffic-density', 'off')):
+    for args in (('--fatigue', 'maybe'), ('--speed-limit', '5'), ('--speed-limit', '0'), ('--speed-limit', '90 miles'), ('--traffic-density', '11'), ('--traffic-density', '2.5'), ('--traffic-density', 'off'), ('--game-jobs', '2')):
         got = subprocess.run([EXE, '--config', 'off', '--port', '43195', *args], capture_output=True, text=True, timeout=5)
         check(got.returncode == 2 and 'bad ' + args[0] in got.stdout, 'refused: ' + ' '.join(args), got.stdout)
     config = os.path.join(tmp, 'c.toml')
     with open(config, 'w') as f:
-        f.write('fatigue = false\nspeed-limit = 90\ntraffic-density = 0\nport = 43195\nauth = "optional"\nhttp = false\nplugins = false\n')
+        f.write('fatigue = false\nspeed-limit = 90\ntraffic-density = 0\ngame-jobs = false\nport = 43195\nauth = "optional"\nhttp = false\nplugins = false\n')
     servers.append(subprocess.Popen([EXE, '--config', config, '--layouts', tmp, '--cmd', os.path.join(tmp, 'c.txt')], stdout=subprocess.DEVNULL))
     time.sleep(0.7)
     plain, ann, conf = Player(43193), Player(43194), Player(43195)
-    check(conf.rules == {FATIGUE: 0, LIMIT: 90, DENSITY: 0}, 'the same from the settings file', conf.rules)
+    check(conf.rules == {FATIGUE: 0, LIMIT: 90, DENSITY: 0, GAME_JOBS: 0}, 'the same from the settings file', conf.rules)
     check(plain.id and plain.rules is None and flags(43193) == 0, 'a server without rules says nothing', plain.rules)
     check(ann.rules == {FATIGUE: 0, FINES: 1, LIMIT: 105, DENSITY: 5}, 'on joining: the ones that are set, mph as km/h', ann.rules)
     check(flags(43194) == 32 | 128, 'the server list gets the ones that are on', flags(43194))
@@ -122,6 +122,9 @@ try:
     for line, want in (('rule', 'traffic-density: player'), ('rules', 'speed-limit: 80 km/h (50 mph)'), ('rule nope on', 'usage'), ('rule fuel', 'fuel takes on|off|player'), ('rule fuel 3', 'takes')):
         out = plain.console(line)
         check(want in out, f'console: {line}', out)
+    plain.console('rule game-jobs off')
+    check(plain.rules == {FUEL: 1, LIMIT: 80, GAME_JOBS: 0}, 'only the server\'s jobs', plain.rules)
+    plain.console('rule game-jobs player')
     plain.console('rule speed-limit off')
     check(plain.rules == {FUEL: 1, LIMIT: 0}, 'off is a rule too: no limiter', plain.rules)
     plain.console('rule fuel player')
@@ -134,6 +137,8 @@ try:
     ann = Player(43194)
     ann.chat('/race')
     check(ann.rules == {FATIGUE: 0, FINES: 1, FUEL: 1, LIMIT: 0, DENSITY: 0} and 'race true true true' in log(43194) and 'now false true 0' in log(43194), 'a plugin sets rules on top', ann.rules)
+    ann.chat('/nojobs')
+    check(ann.rules.get(GAME_JOBS) == 0 and 'nojobs true false' in log(43194), "a plugin hides the game's jobs", ann.rules)
     out = ann.console('rule speed-limit 100')
     check(ann.rules.get(LIMIT) == 0 and 'plugin rules decides it now' in out, 'the plugin wins over the console', out)
     ann.chat('/over')

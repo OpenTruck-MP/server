@@ -23,6 +23,7 @@ static rule g_rules[] = {
     {otp::RULE_FUEL, "fuel", "on|off|player"},
     {otp::RULE_SPEED_LIMIT, "speed-limit", "20..200 km/h, or like 65mph, off or player"},
     {otp::RULE_TRAFFIC_DENSITY, "traffic-density", "0..10 or player"},
+    {otp::RULE_GAME_JOBS, "game-jobs", "on|off|player"},
 };
 static bool g_rules_ever;     // there was one at some point: keep sending RULES, also an empty list
 static bool g_rules_changed;  // send it with the next tick, and once more with the one after
@@ -122,7 +123,7 @@ bool rules_cmd(const char *line) {
     size_t space = args.find(' ');
     rule *r = find(args.substr(0, space));
     if (!r) {
-        log_line("usage: rule fatigue|fines|fuel on|off|player, rule speed-limit <km/h>|off|player, rule traffic-density <0..10>|player");
+        log_line("usage: rule fatigue|fines|fuel|game-jobs on|off|player, rule speed-limit <km/h>|off|player, rule traffic-density <0..10>|player");
         return true;
     }
     int value = RULE_PLAYER, before = r->value();

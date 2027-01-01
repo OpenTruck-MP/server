@@ -96,6 +96,7 @@ static std::vector<option> option_table(server_options *o) {
         rule_entry("fuel"),
         rule_entry("speed-limit"),
         rule_entry("traffic-density"),
+        rule_entry("game-jobs"),
         {"handover", "on|off", [](const std::string &v) { return on_off(v, &g_traffic_handover); }},
         {"http", "ip:port or off", [=](const std::string &v) { return o->http = v, true; }},
         {"admin-token", "a text", [=](const std::string &v) { return o->admin_token = v, true; }},
@@ -133,9 +134,9 @@ static void usage() {
            "  --staff-devices: on = a role only counts on a PC that you allowed (the device command), so a stolen player key\n"
            "          isn't enough. Players with an older client have no role then (default off)\n"
            "  --prop-roles: roles that may change props and layouts, with commas between; all = every player\n"
-           "                        [--fatigue on|off] [--fines on|off] [--fuel on|off] [--speed-limit 90|65mph|off] [--traffic-density 0..10]\n"
-           "  --fatigue ... --traffic-density: game settings that are the same for everyone. Without one (or with player) each\n"
-           "            player keeps their own. --speed-limit is in km/h\n"
+           "                        [--fatigue on|off] [--fines on|off] [--fuel on|off] [--speed-limit 90|65mph|off] [--traffic-density 0..10] [--game-jobs on|off]\n"
+           "  --fatigue ... --game-jobs: game settings that are the same for everyone. Without one (or with player) each\n"
+           "            player keeps their own. --speed-limit is in km/h. --game-jobs off: only jobs from the server\n"
            "  --handover: under --traffic shared, a car moves to the player next to it when its owner drives\n"
            "              away (default on, docs/09 \"Handover\")\n"
            "  --remote: how clients show other players: rv (default; the game's own convoy vehicles, with trailers),\n"

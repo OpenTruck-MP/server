@@ -42,7 +42,7 @@ if PART == 'dispatcher':
     shutil.copytree(dispatcher, os.path.join(tmp, 'plugins', 'dispatcher'))
     os.makedirs(os.path.join(tmp, 'plugin_settings'))
     with open(os.path.join(tmp, 'plugin_settings', 'dispatcher.toml'), 'w') as f:
-        f.write('enabled = true\n')
+        f.write('enabled = true\nonly_dispatched = true\n')
 log = os.path.join(tmp, 'server.log')
 
 
@@ -74,7 +74,7 @@ class Player:
         self.s.setblocking(False)
         self.name, self.key, self.at, self.id, self.seq, self.cid = name, key or Key(), at, 0, 0, 0
         self.report_seq, self.sent_at = int(time.time()) * 4 & 0xffffffff, 0
-        self.said, self.jobs, self.removed, self.acks, self.gps, self.features = [], {}, [], [], [], 0
+        self.said, self.jobs, self.removed, self.acks, self.gps, self.rules, self.features = [], {}, [], [], [], {}, 0
         self.send(JOIN, struct.pack('<IHB', random.getrandbits(32) | 1, 1, len(name)) + name.encode())
         players.append(self)
         run(0.5)
@@ -106,6 +106,8 @@ class Player:
                 self.removed.append(struct.unpack_from('<I', body)[0])
             elif typ == JOB_REPORT_ACK:
                 self.acks.append(struct.unpack_from('<I', body)[0])
+            elif typ == 0x77:  # RULES
+                self.rules = dict(struct.unpack_from('<BH', body, 1 + 3 * i) for i in range(body[0]))
             elif typ == GPS_SET:
                 self.gps.append(struct.unpack_from('<IBdd', body))
         if self.id:
@@ -217,6 +219,7 @@ try:
 
     else:
         bob.report(NONE)
+        check(bob.rules == {7: 0}, "only_dispatched hides the game's own jobs", bob.rules)
         check("for dispatchers" in ann.chat('/drivers'), 'dispatching needs the permission')
         for line in ('role define boss #3b82f6', 'role allow boss dispatcher.send', f'role set {ann.id} boss'):
             console(line)

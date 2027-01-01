@@ -48,6 +48,8 @@ name = @NAME@
 # speed-limit = 90
 # How much AI traffic, 0 to 10
 # traffic-density = 5
+# The game's own job offers. With false the lists only have jobs from this server (job board, plugins)
+# game-jobs = false
 
 # How often players send their position, per second
 # hz = 20

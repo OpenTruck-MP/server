@@ -366,7 +366,7 @@ const CMDS=[
 ['World','weather','Set rain or clear now (minutes optional: the native random length)',[['w','Weather','select:clear|rain'],['min','Minutes','num',1]]],
 ['World','weather chance','Chance of rain at each roll (0..1)',[['c','Chance','num']]],
 ['World','hz','STATE rate clients send at (1..60); empty shows it',[['n','Hz','num',1]]],
-['World','rule','Set a game setting for everyone until the server restarts. player = their own',[['n','Rule','select:fatigue|fines|fuel|speed-limit|traffic-density'],['v','on, off, player, or a number (km/h, 0-10)','text']]],
+['World','rule','Set a game setting for everyone until the server restarts. player = their own',[['n','Rule','select:fatigue|fines|fuel|speed-limit|traffic-density|game-jobs'],['v','on, off, player, or a number (km/h, 0-10)','text']]],
 ['World','zone add','Make a zone around a player',[['name','Name','text'],['r','Radius in metres','num'],['who','Player','player']]],
 ['World','zone corner','Add a corner where a player is, 3 make a zone. In order around the area',[['name','Name','text'],['who','Player','player']]],
 ['World','zone label','Shown at the top of the screen of who drives in (empty: nothing)',[['name','Zone','text'],['text','Label','text',1]]],
