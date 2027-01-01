@@ -372,6 +372,7 @@ void on_packet(const sockaddr_in &from, uint8_t *packet, int len) {
     case otp::PING: on_ping(*sender, body, body_len); break;
     case otp::RECOVERY_SET: on_recovery_set(*sender, body, body_len); break;
     case otp::DEVICE: on_device(*sender, body, body_len); break;
+    case otp::JOB_REPORT: on_job_report(*sender, body, body_len); break;
     case otp::AUTH_PROOF: on_auth_proof(*sender, body, body_len); break;
     case otp::CHAT_SEND: on_chat_send(*sender, body, body_len); break;
     case otp::STATE: {
@@ -625,6 +626,7 @@ int main(int argc, char **argv) {
         }
         if (now >= next_cmd_ms) {
             next_cmd_ms = now + 500;
+            job_reports_tick();
             poll_server_cmds();
         }
         if (now >= next_jobs_ms) {

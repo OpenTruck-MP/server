@@ -477,6 +477,18 @@ void plugins_fined(const player_slot &player, double amount, double paid, const 
     if (g_depth) g_deferred.push_back(run);
     else run();
 }
+void plugins_job(const player_slot &player, const player_job &job, const job_result &result) {
+    auto run = [id = player.id, nonce = player.nonce, name = player.name, job, result] {
+        uint8_t kind = job.report.kind;
+        fire_all(kind == otp::JR_DELIVERED ? EV_JOB_DELIVER : kind == otp::JR_CANCELLED ? EV_JOB_CANCEL : EV_JOB_START, [&](lua_State *T) {
+            push_player(T, id, nonce, name);
+            push_player_job(T, job, &result);
+            return 2;
+        });
+    };
+    if (g_depth) g_deferred.push_back(run);
+    else run();
+}
 void plugins_pause(const player_slot &player, bool paused) {
     auto run = [id = player.id, nonce = player.nonce, name = player.name, paused] {
         fire_all(paused ? EV_PAUSE : EV_RESUME, [&](lua_State *T) {

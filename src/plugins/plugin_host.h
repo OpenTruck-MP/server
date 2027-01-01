@@ -24,6 +24,7 @@ constexpr size_t MAX_TIMERS = 1000;
 enum event_id {
     EV_LOAD, EV_UNLOAD, EV_TICK, EV_PLAYER_JOIN, EV_PLAYER_LEAVE, EV_JOIN_REQUEST, EV_WEATHER_ROLL, EV_POSITIONS, EV_PAUSE,
     EV_RESUME, EV_CHAT, EV_CLIENT_MESSAGE, EV_CONTACT, EV_ZONE_ENTER, EV_ZONE_EXIT, EV_SHUTDOWN, EV_PLUGIN_SHUTDOWN, EV_PROP_PLACE, EV_FINE,
+    EV_JOB_START, EV_JOB_DELIVER, EV_JOB_CANCEL,
     EV_COUNT
 };
 struct event_info {
@@ -74,6 +75,14 @@ inline const event_info EVENTS[EV_COUNT] = {
      "that plugins or layouts place. Return nothing (or true) to allow it, false to refuse, a string to refuse and tell them "
      "why, or a table with the fields to change. An error refuses it. Handlers chain: each sees the prop as the ones before left it."},
     {"onFine", "(p: Player, fine: Fine) -> ()", "A player was fined, by this plugin or another one (p:fine). The money is already gone."},
+    {"onJobStart", "(p: Player, job: PlayerJob) -> ()",
+     "A player took a job, a server job or one of the game's own. Not for the one they were on when they joined, that's in p.job. "
+     "The job events need a client that reports jobs (p.jobsKnown)."},
+    {"onJobDeliver", "(p: Player, job: PlayerJob) -> ()",
+     "A player delivered a job. Their client says so: look at job.checked before you give anything for it. The pay of a server job "
+     "is already in their balance (job.paid)."},
+    {"onJobCancel", "(p: Player, job: PlayerJob) -> ()",
+     "A player gave up a job. If it was a server job, it's on offer to them again."},
 };
 // remove_reason (otp.h) as plugins see it; LeaveReason in the typings.
 inline const char *const LEAVE_REASONS[] = {"left", "timeout", "replaced", "shutdown", "kicked", "banned"};
@@ -225,6 +234,9 @@ void build_store_api(lua_State *L, api_doc *doc);  // the opentruck table is on 
 void store_api_types(api_doc *doc);
 void build_db_api(lua_State *L, api_doc *doc);  // api_db.cpp: ot.db
 int job_offer(lua_State *L);     // api_world.cpp: p:offerJob(job)
+int player_gps(lua_State *L);    // api_jobs.cpp: p:setGps(x, z) / p:setGps(), p.job, what the job events get
+void push_player_job(lua_State *L, const player_job &job, const job_result *result = nullptr);
+void jobs_api_types(api_doc *doc);
 int money_add(lua_State *L);
 int money_fine(lua_State *L);     // api_money.cpp: (player or key, amount), also p:addMoney / p:setMoney
 int money_assign(lua_State *L);

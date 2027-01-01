@@ -40,9 +40,12 @@ int post(lua_State *L, int spec, const char *what, const player_slot *only) {
     if (!lua_isnil(L, -1)) job.hours = (uint16_t)std::min(std::max(luaL_checknumber(L, -1), 0.0), 65535.0);
     lua_getfield(L, spec, "urgency");
     if (!lua_isnil(L, -1)) job.urgency = (uint8_t)std::min(std::max(luaL_checknumber(L, -1), 0.0), 255.0);
-    lua_pop(L, 2);
+    lua_getfield(L, spec, "pay");
+    double pay = lua_isnil(L, -1) ? 0 : luaL_checknumber(L, -1);
+    if (!(pay >= 0 && pay <= 10000000) || pay != (uint32_t)pay) luaL_error(L, "%s: pay is a whole number from 0 to 10000000", what);
+    lua_pop(L, 3);
     std::string err;
-    uint32_t id = job_post(job, plugin_of(L)->id, &err, only);
+    uint32_t id = job_post(job, plugin_of(L)->id, &err, only, (uint32_t)pay);
     if (!id) {
         lua_pushnil(L);
         lua_pushstring(L, err.c_str());
@@ -75,6 +78,8 @@ int l_jobs_list(lua_State *L) {
         lua_setfield(L, -2, "hours");
         lua_pushinteger(L, job.urgency);
         lua_setfield(L, -2, "urgency");
+        lua_pushnumber(L, job_pay(job.id));
+        lua_setfield(L, -2, "pay");
         lua_pushstring(L, job_owner(job.id).c_str());
         lua_setfield(L, -2, "owner");
         if (const player_slot *only = job_only_for(job.id)) {
@@ -276,12 +281,14 @@ int job_offer(lua_State *L) {  // p:offerJob(spec) -> (id?, err?)
 void world_api_types(api_doc *doc) {
     doc->types.push_back({"JobSpec",
                           "{ srcCompany: string, srcCity: string, dstCompany: string, dstCity: string, cargo: string, "
-                          "hours: number?, urgency: number? }",
+                          "hours: number?, urgency: number?, pay: number? }",
                           "A job to post: game token names (a-z 0-9 _, <= 12 chars) as in `job post`; hours default 72, "
-                          "urgency 0..2 (default 2)."});
+                          "urgency 0..2 (default 2). pay = what the server adds to their balance (p.money) when they deliver it, once per player, "
+                          "on top of what the game pays. Posting fails when the server's company table doesn't have the destination."});
+    jobs_api_types(doc);
     doc->types.push_back({"Job",
                           "{ id: number, srcCompany: string, srcCity: string, dstCompany: string, dstCity: string, "
-                          "cargo: string, hours: number, urgency: number, owner: string, onlyFor: Player? }",
+                          "cargo: string, hours: number, urgency: number, pay: number, owner: string, onlyFor: Player? }",
                           "A job on the server; owner = the plugin that posted it, \"\" = an admin (`job post`). onlyFor = the player "
                           "p:offerJob gave it to, nil = everyone."});
     doc->types.push_back({"JobPoint",

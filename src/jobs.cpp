@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <algorithm>
 
 #include "server.h"
 
@@ -18,20 +19,38 @@ uint32_t g_next_job_id = 1;
 extern std::map<uint32_t, std::string> g_job_owner;
 constexpr size_t MAX_OFFERS = 10;  // for one player at a time: each one takes the place of one in their market
 
-void send_job(const sockaddr_in &to, const otp::job_body &job) { send_msg(to, otp::JOB_POST, 0, &job, sizeof job); }
+static std::map<uint32_t, uint32_t> g_job_pay;
+uint32_t job_pay(uint32_t id) {
+    auto it = g_job_pay.find(id);
+    return it == g_job_pay.end() ? 0 : it->second;
+}
+static void send_job(const sockaddr_in &to, const otp::job_body &job) {
+    uint8_t body[sizeof job + 4];
+    uint32_t pay = job_pay(job.id);
+    memcpy(body, &job, sizeof job);
+    memcpy(body + sizeof job, &pay, 4);
+    send_msg(to, otp::JOB_POST, 0, body, sizeof body);
+}
 // Offers for one player (p:offerJob): job id -> their session nonce. Everything else is for everyone.
 static std::map<uint32_t, uint32_t> g_job_for;
 static bool job_is_for(uint32_t id, const player_slot &player) {
     auto it = g_job_for.find(id);
     return it == g_job_for.end() || it->second == player.nonce;
 }
+const otp::job_body *job_match(const player_slot &player, const otp::job_report_body &report) {
+    for (auto &job : g_jobs)
+        if (job.src_company == report.src_company && job.src_city == report.src_city && job.dst_company == report.dst_company &&
+            job.dst_city == report.dst_city && job.cargo == report.cargo && job_is_for(job.id, player) && !job_hidden(player, job.id))
+            return &job;
+    return nullptr;
+}
 void send_jobs(const player_slot &to) {
     for (auto &job : g_jobs)
-        if (job_is_for(job.id, to)) send_job(to.addr, job);
+        if (job_is_for(job.id, to) && !job_hidden(to, job.id)) send_job(to.addr, job);
     if (g_jobs.size() > (size_t)otp::MAX_JOB_LIST) return;
     std::vector<uint32_t> ids;
     for (auto &job : g_jobs)
-        if (job_is_for(job.id, to)) ids.push_back(job.id);
+        if (job_is_for(job.id, to) && !job_hidden(to, job.id)) ids.push_back(job.id);
     uint8_t body[otp::MAX_BODY];
     uint16_t count = (uint16_t)ids.size();
     memcpy(body, &count, 2);
@@ -92,10 +111,20 @@ void jobs_load() {
 // Post / remove, for the `job post|remove` admin commands and the plugin API (ot.jobs). A job posted by a plugin
 // (`owner` = plugin id) is not saved to _jobs.txt and goes away when that plugin unloads.
 std::map<uint32_t, std::string> g_job_owner;
-uint32_t job_post(otp::job_body job, const std::string &owner, std::string *err, const player_slot *only) {
+uint32_t job_post(otp::job_body job, const std::string &owner, std::string *err, const player_slot *only, uint32_t pay) {
     if (!job.src_company || !job.src_city || !job.dst_company || !job.dst_city || !job.cargo || job.urgency > 2 || !job.hours) {
         *err = "bad job (names: a-z 0-9 _, <= 12 chars; hours > 0; urgency 0..2)";
         return 0;
+    }
+    if (pay) {  // only for a delivery the server can check
+        char company[13], city[13];
+        otp::token_str(job.dst_company, company);
+        otp::token_str(job.dst_city, city);
+        bool known = std::any_of(g_company_points.begin(), g_company_points.end(), [&](auto &p) { return p.company == company && p.city == city; });
+        if (!known) {
+            *err = std::string("no pay possible: this server's company table has no ") + company + "." + city + ", so it can't check the delivery";
+            return 0;
+        }
     }
     if (only) {
         size_t have = 0;
@@ -108,6 +137,7 @@ uint32_t job_post(otp::job_body job, const std::string &owner, std::string *err,
     job.id = g_next_job_id++;
     g_jobs.push_back(job);
     if (only) g_job_for[job.id] = only->nonce;
+    if (pay) g_job_pay[job.id] = pay;
     if (owner.empty()) jobs_save();
     else g_job_owner[job.id] = owner;
     for (auto &player : g_players)
@@ -126,6 +156,8 @@ size_t job_remove(uint32_t id) {  // 0 = all; returns how many went
             saved_one = saved_one || !g_job_owner.count(g_jobs[i].id);
             g_job_owner.erase(g_jobs[i].id);
             g_job_for.erase(g_jobs[i].id);
+            g_job_pay.erase(g_jobs[i].id);
+            job_reports_forget(g_jobs[i].id);
             g_jobs.erase(g_jobs.begin() + i);
             removed++;
         }
@@ -149,6 +181,8 @@ void jobs_player_left(uint32_t nonce) {  // nobody can see their offers any more
         if (it == g_job_for.end() || it->second != nonce) continue;
         g_job_owner.erase(it->first);
         g_job_for.erase(it);
+        g_job_pay.erase(g_jobs[i].id);
+        job_reports_forget(g_jobs[i].id);
         g_jobs.erase(g_jobs.begin() + i);
     }
     if (g_jobs.size() != before) log_line("jobs: %zu offers went with the player who left", before - g_jobs.size());

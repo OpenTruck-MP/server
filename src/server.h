@@ -77,6 +77,8 @@ struct player_slot {
         uint32_t request, prop;  // prop 0 = refused
     };
     std::vector<prop_request> prop_requests;  // the last ones, so a repeat doesn't make a second prop
+    bool jobs_known = false, on_job = false;  // JOB_REPORT: said what they're on, and on one now (job_reports.cpp)
+    uint32_t job_seq = 0;
     uint64_t last_prop_refusal_ms = 0;  // the "only staff" line goes out every few seconds at most
 };
 
@@ -300,18 +302,31 @@ void props_layouts_flush(bool now);  // plugin layouts due for a rewrite (now: a
 // ---- jobs.cpp: server jobs (docs/11) ----
 extern std::vector<otp::job_body> g_jobs;
 extern uint32_t g_next_job_id;
-void send_job(const sockaddr_in &to, const otp::job_body &job);
 void send_jobs(const player_slot &to);
 void job_desc(const otp::job_body &job, char *out, size_t out_size);
 void jobs_save();
 void jobs_load();
 // id (0 = refused, *err says why). only = one player's offer, it goes when they leave
-uint32_t job_post(otp::job_body job, const std::string &owner, std::string *err, const player_slot *only = nullptr);
+uint32_t job_post(otp::job_body job, const std::string &owner, std::string *err, const player_slot *only = nullptr, uint32_t pay = 0);
+uint32_t job_pay(uint32_t id);                        // what the server pays on top, 0 = nothing
+const otp::job_body *job_match(const player_slot &player, const otp::job_report_body &report);  // the server job they took, null = the game's own
 const player_slot *job_only_for(uint32_t id);         // null = for everyone
 void jobs_player_left(uint32_t nonce);
 size_t job_remove(uint32_t id);                       // 0 = all; how many went
 void jobs_remove_owned(const std::string &owner);     // a plugin unloaded: its jobs go
 const std::string &job_owner(uint32_t id);            // plugin id, "" = admin job (saved)
+
+// ---- job_reports.cpp: the jobs players are on, delivered and cancelled (docs/11 "Job reports") ----
+struct player_job {
+    otp::job_report_body report{};
+    uint32_t id = 0, pay = 0;  // the server job, 0 = one of the game's
+    bool was_away = false;     // seen far from the destination since
+};
+void on_job_report(player_slot &player, const uint8_t *body, int body_len);
+const player_job *job_now(const player_slot &player);       // null = on none, or their client doesn't say
+bool job_hidden(const player_slot &player, uint32_t id);    // on it or done with it: not on offer to them again
+void job_reports_forget(uint32_t id);                       // the job is gone, 0 = all
+void job_reports_tick();
 
 // ---- companies.cpp: company table (docs/11 "Company table") ----
 struct company_point {  // a job point: one company in one city
@@ -588,6 +603,11 @@ bool plugins_prop_place(const player_slot &player, uint32_t id, prop_spec *spec,
 bool plugins_chat(const player_slot &player, std::string *text);
 // A native weather roll: plugins may change *rain / *minutes (onWeatherRoll). true = a plugin changed it.
 bool plugins_weather_roll(bool *rain, float *minutes);
+struct job_result {
+    bool checked = false;  // seen far from the destination, then at it
+    uint32_t paid = 0;     // by the server
+};
+void plugins_job(const player_slot &player, const player_job &job, const job_result &result);  // onJobStart / Deliver / Cancel
 void plugins_fined(const player_slot &player, double amount, double paid, const std::string &reason, const std::string &by);  // onFine
 void plugins_pause(const player_slot &player, bool paused);  // SF_PAUSED changed in their STATE: onPause / onResume
 // "/cmd args": true = a plugin handled it (else built-ins, else "Unknown command").
