@@ -16,12 +16,13 @@ import tempfile
 import time
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, TOOLS)
+from otmenu import *  # noqa: E402,F403
+
 EXE = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(TOOLS), 'build', 'server', 'Release', 'opentruck_server.exe')
 PORT = 43340
 JOIN, WELCOME, STATE, CHAT_SEND, MENU_MSG, MENU_ACK, MENU_HELLO = 1, 2, 0x10, 0x60, 0x88, 0x89, 0x8a
-SHOW, HIDE, OPEN, EVENT = 1, 2, 3, 4
-TEXT, BUTTON, INPUT, NUMBER, SELECT, TOGGLE, LIST, LINE = range(8)
-HDR, STATE_B, PART = struct.Struct('<HBBIHH'), struct.Struct('<IB3d4f3f3fI'), struct.Struct('<HHB')
+HDR, STATE_B = struct.Struct('<HBBIHH'), struct.Struct('<IB3d4f3f3fI')
 fails, players = 0, []
 tmp = tempfile.mkdtemp(prefix='ot_menu_')
 cmd, log = (os.path.join(tmp, name) for name in ('cmd.txt', 'server.log'))
@@ -32,52 +33,6 @@ def check(ok, what, got=None):
     global fails
     print('PASS' if ok else 'FAIL', what, '' if ok or got is None else f'(got {got})', flush=True)
     fails += not ok
-
-
-def s(text):
-    b = text if isinstance(text, bytes) else text.encode()
-    return struct.pack('<H', len(b)) + b
-
-
-class Reader:
-    def __init__(self, data):
-        self.d, self.at = data, 0
-
-    def num(self, fmt):
-        v = struct.unpack_from('<' + fmt, self.d, self.at)[0]
-        self.at += struct.calcsize('<' + fmt)
-        return v
-
-    def text(self):
-        size = self.num('H')
-        self.at += size
-        assert self.at <= len(self.d)
-        return self.d[self.at - size:self.at].decode()
-
-
-def read_page(r):
-    page = {'title': r.text(), 'reset': r.num('B'), 'items': []}
-    for _ in range(r.num('H')):
-        i = {'type': r.num('B'), 'flags': r.num('B'), 'style': r.num('B'), 'id': r.text(), 'text': r.text()}
-        if i['type'] in (INPUT, SELECT):
-            i['value'] = r.text()
-        if i['type'] in (INPUT, SELECT, LIST):
-            i['hint'] = r.text()
-        if i['type'] == INPUT:
-            i['max'] = r.num('H')
-        if i['type'] in (NUMBER, TOGGLE):
-            i['value'] = r.num('d')
-        if i['type'] == NUMBER:
-            i['range'] = r.num('d'), r.num('d'), r.num('d')
-        if i['type'] in (SELECT, LIST):
-            i['options'] = [(r.text(), r.text()) + ((r.text(), r.text(), r.num('B')) if i['type'] == LIST else ()) for _ in range(r.num('H'))]
-        page['items'].append(i)
-    assert r.at == len(r.d)
-    return page
-
-
-def event(item, row='', fields=(), kind=0):
-    return struct.pack('<BIB', EVENT, 1, kind) + s(item) + s(row) + struct.pack('<H', len(fields)) + b''.join(s(k) + s(t) + struct.pack('<d', n) for k, t, n in fields)
 
 
 class Player:

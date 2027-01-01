@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Offline test of job reports, the server's pay for jobs, p:setGps (docs/11 "Job reports") and the dispatcher plugin
 (../plugins/dispatcher, left out when that repo isn't next to this one). Stdlib only, starts a server for each of the two parts,
-both at once (about 25 s).
+both at once (about 45 s).
 
   python -I tools/jobs_test.py [server exe] [jobs|dispatcher]
 
@@ -21,6 +21,7 @@ import time
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, TOOLS)
 from otkey import AUTH_CHALLENGE, AUTH_PROOF, Key  # noqa: E402
+from otmenu import PART as MENU_PART, SELECT, SHOW, Reader, event, read_page  # noqa: E402
 
 EXE = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(TOOLS), 'build', 'server', 'Release', 'opentruck_server.exe')
 dispatcher = os.path.join(os.path.dirname(os.path.dirname(TOOLS)), 'plugins', 'dispatcher')
@@ -31,6 +32,7 @@ PART = sys.argv[2]
 PORT = 43211 if PART == 'jobs' else 43212
 JOIN, WELCOME, LEAVE, STATE, SERVER_TEXT, CHAT_SEND, CHAT_MSG = 1, 2, 4, 0x10, 0x18, 0x60, 0x61
 JOB_POST, JOB_REMOVE, JOB_REPORT, JOB_REPORT_ACK, GPS_SET = 0x30, 0x31, 0x33, 0x34, 0x35
+MENU_MSG, MENU_ACK, MENU_HELLO = 0x88, 0x89, 0x8a
 NONE, ACTIVE, DELIVERED, CANCELLED = range(4)
 HDR, STATE_B = struct.Struct('<HBBIHH'), struct.Struct('<IB3d4f3f3fI')
 JOB, REPORT = struct.Struct('<I5QHBI'), struct.Struct('<IB5QfqfB')
@@ -108,10 +110,46 @@ class Player:
                 self.acks.append(struct.unpack_from('<I', body)[0])
             elif typ == 0x77:  # RULES
                 self.rules = dict(struct.unpack_from('<BH', body, 1 + 3 * i) for i in range(body[0]))
+            elif typ == MENU_MSG:
+                self.menu(body)
             elif typ == GPS_SET:
                 self.gps.append(struct.unpack_from('<IBdd', body))
         if self.id:
             self.send(STATE, STATE_B.pack(int(time.monotonic() * 1000) & 0xffffffff, 0, self.at[0], 5, self.at[1], 1, 0, 0, 0, 0, 0, 0, 0, 0, 600, 7))
+
+    def hello(self):  # this client shows pages of plugins
+        self.page, self.parts, self.in_next, self.mid, self.stream = None, [], 1, 0, random.getrandbits(32) | 1
+        self.send(MENU_HELLO, struct.pack('<I', random.getrandbits(32) | 1))
+        run(0.5)
+
+    def menu(self, body):
+        at = 1 + body[0]
+        mid = struct.unpack_from('<I', body, at + 4)[0]
+        self.send(MENU_ACK, body[:at + 8])
+        if mid != self.in_next:  # comes again
+            return
+        self.in_next += 1
+        value = body[at + 10:]
+        self.parts.append(value[MENU_PART.size:])
+        if MENU_PART.unpack_from(value)[2]:
+            r = Reader(b''.join(self.parts))
+            self.parts = []
+            if r.num('B') == SHOW:
+                r.num('Q')
+                self.page = read_page(r)
+
+    def item(self, name):
+        return next((i for i in self.page['items'] if i['id'] == name), None)
+
+    def texts(self):
+        return ' / '.join(i['text'] for i in self.page['items'])
+
+    def press(self, name, row='', **values):
+        fields = [(k, v, 0) if isinstance(v, str) else (k, '', v) for k, v in values.items()]
+        self.mid += 1
+        data = MENU_PART.pack(self.mid, 0, 1) + event(name, row, fields)
+        self.send(MENU_MSG, b'\x0adispatcher' + struct.pack('<IIH', self.stream, self.mid, len(data)) + data)
+        run(0.5)
 
     def chat(self, line):
         """Sends a line, returns what this player heard after it."""
@@ -256,6 +294,49 @@ try:
         bob.jobs.clear()
         bob.chat('/duty')
         check(len(bob.jobs) == 1, 'without a dispatcher the job comes by itself', bob.jobs)
+        # the page in F2
+        bob.leave()
+        bob = Player('Bob', SF)
+        bob.hello()
+        run(5)
+        check(bob.page and bob.item('duty') and not bob.item('send') and 'no job from the dispatcher' in bob.texts(), 'a driver sees their job and duty', bob.page)
+        eve = Player('Eve', LA)
+        eve.hello()
+        console(f'role set {eve.id} boss')
+        run(5.5)
+        check(eve.item('from')['type'] == SELECT and len(eve.item('from')['options']) > 40 and len(eve.item('drivers')['options']) == 2, 'a dispatcher also the cities and drivers', eve.texts())
+        check(eve.item('send')['flags'] and eve.item('auto')['flags'], 'nothing to send yet', eve.item('send'))
+        bob.press('send')
+        bob.press('auto')
+        check(not bob.jobs, "a driver can't dispatch", bob.jobs)
+        eve.press('find', **{'from': 'san_francisc', 'to': 'los_angeles'})
+        rows = eve.item('loads')['options']
+        check(rows and all('in San Francisco to' in row[1] for row in rows), 'finds loads', rows)
+        eve.press('loads', '1')
+        eve.press('drivers', str(bob.id))
+        check(not eve.item('send')['flags'] & 2 and 'Driver: Bob' in eve.texts() and eve.item('off')['flags'] & 2, 'a load and a driver are picked', eve.texts())
+        eve.press('send', own_pay=1.0, pay=1200.0)
+        check(len(bob.jobs) == 1 and 'pays 1200' in eve.texts() and 'Pays 1200' in bob.texts() and bob.item('gps'), 'sent, both pages say so', (bob.jobs, eve.texts()))
+        bob.gps.clear()
+        bob.press('gps')
+        check(bob.gps, 'GPS to the pickup again', bob.gps)
+        bob.report(ACTIVE, list(bob.jobs.values())[0])
+        run(5.5)
+        check(not bob.item('gps') and 'to ' in next(row[2] for row in eve.item('drivers')['options'] if row[1] == 'Bob'), "on the road: no pickup any more", bob.texts())
+        eve.press('auto')
+        check('still on the last one' in eve.texts(), 'not a second one', eve.texts())
+        bob.report(CANCELLED, list(bob.jobs.values())[0])
+        bob.jobs.clear()
+        eve.press('auto')
+        check(len(bob.jobs) == 1 and not eve.item('off')['flags'] & 2, 'finds one near them', eve.texts())
+        bob.removed.clear()
+        eve.press('off')
+        check(bob.removed and "doesn't have that job" in eve.texts() and 'no job from' in bob.texts(), 'and takes it back', eve.texts())
+        bob.press('duty')
+        check(bob.item('duty')['text'] == 'Go off duty', 'duty from the page', bob.item('duty'))
+        console(f'role set {eve.id} none')
+        run(5.5)
+        check(eve.page and not eve.item('send') and eve.item('duty'), "without the role it's a driver's page", eve.texts())
     check('error' not in '\n'.join(line for line in text().splitlines() if 'plugin' in line.lower()), 'no plugin errors')
     check(server.poll() is None, 'server still running')
 finally:
