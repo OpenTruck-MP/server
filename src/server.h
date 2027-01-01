@@ -595,6 +595,9 @@ void on_plugin_get(player_slot &sender, const uint8_t *body, int body_len);
 // plugins/api_net.cpp: PLUGIN_MSG / PLUGIN_ACK from a client plugin (ot.net, docs/18 "Plugin messages")
 void on_plugin_msg(player_slot &sender, const uint8_t *body, int body_len);
 void on_plugin_ack(player_slot &sender, const uint8_t *body, int body_len);
+void on_menu_hello(player_slot &sender, const uint8_t *body, int body_len);  // plugins/api_menu.cpp
+void on_menu_msg(player_slot &sender, const uint8_t *body, int body_len);
+void on_menu_ack(player_slot &sender, const uint8_t *body, int body_len);
 void bundles_player_left(uint16_t id);
 bool plugins_write_typings(const std::string &dir);  // --api-stub <dir>: opentruck.luau + opentruck.d.luau (typings.cpp)
 // A player places (id 0) or moves a prop: onPropPlace may refuse it (false, *reason for the player, can be empty) or change *spec.

@@ -107,6 +107,7 @@ void unload(plugin &p, const std::string &why, bool run_on_unload) {
     p.L = p.T = nullptr;
     world_release(p);
     net_release(p);
+    menu_release(p);
     contact_release(p);
     zones_release(p);
     store_release(p);
@@ -336,6 +337,7 @@ void plugins_stop() {
 
 void plugins_tick() {
     net_tick();
+    menu_tick();
     uint64_t now = now_ms();
     double dt = (now - g_last_tick_ms) / 1000.0;
     g_last_tick_ms = now;

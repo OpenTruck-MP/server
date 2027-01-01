@@ -422,6 +422,9 @@ void on_packet(const sockaddr_in &from, uint8_t *packet, int len) {
     case otp::PLUGIN_GET: on_plugin_get(*sender, body, body_len); break;
     case otp::PLUGIN_MSG: on_plugin_msg(*sender, body, body_len); break;
     case otp::PLUGIN_ACK: on_plugin_ack(*sender, body, body_len); break;
+    case otp::MENU_MSG: on_menu_msg(*sender, body, body_len); break;
+    case otp::MENU_ACK: on_menu_ack(*sender, body, body_len); break;
+    case otp::MENU_HELLO: on_menu_hello(*sender, body, body_len); break;
     case otp::TRAFFIC_CREATE:
     case otp::TRAFFIC_STATE:
     case otp::TRAFFIC_REMOVE:

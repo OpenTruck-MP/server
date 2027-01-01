@@ -61,6 +61,7 @@ struct lua_player {
             if (g_left_keys[i].id == id && g_left_keys[i].nonce == nonce) return g_left_keys[i].key;
         return "";
     }
+    bool get_has_menus() const { return live() && menu_shown_by(*live()); }
     bool get_jobs_known() const { return live() && live()->jobs_known; }
     luabridge::LuaRef get_job(lua_State *L) const {
         player_slot *slot = live();
@@ -546,6 +547,7 @@ void build_api(plugin &p, api_doc *doc) {
                 "already. It goes away when they leave or your plugin unloads.")
         .prop("job", &lua_player::get_job, "PlayerJob?", "The job they're on, a server job or one of the game's. nil = none, or their client doesn't say.")
         .prop("jobsKnown", &lua_player::get_jobs_known, "boolean", "Their client tells the server about jobs. false = p.job is always nil and there are no job events.")
+        .prop("hasMenus", &lua_player::get_has_menus, "boolean", "Their client shows pages of ot.menu. Not yet in onPlayerJoin, it says so a moment later.")
         .method("setGps", player_gps, "x: number?, z: number?", "boolean",
                 "Sets their GPS to this place. On a job it's a stop on the way, the destination stays. Without x and z it clears what was set. "
                 "Older clients ignore it. false if they are gone.")
@@ -579,6 +581,7 @@ void build_api(plugin &p, api_doc *doc) {
     build_props_api(L, doc);
     build_raycast_api(L, doc);
     build_net_api(L, doc);
+    build_menu_api(L, doc);
     build_contact_api(L, doc);
     build_zones_api(L, doc);
     build_rules_api(L, doc);

@@ -24,7 +24,7 @@ constexpr size_t MAX_TIMERS = 1000;
 enum event_id {
     EV_LOAD, EV_UNLOAD, EV_TICK, EV_PLAYER_JOIN, EV_PLAYER_LEAVE, EV_JOIN_REQUEST, EV_WEATHER_ROLL, EV_POSITIONS, EV_PAUSE,
     EV_RESUME, EV_CHAT, EV_CLIENT_MESSAGE, EV_CONTACT, EV_ZONE_ENTER, EV_ZONE_EXIT, EV_SHUTDOWN, EV_PLUGIN_SHUTDOWN, EV_PROP_PLACE, EV_FINE,
-    EV_JOB_START, EV_JOB_DELIVER, EV_JOB_CANCEL,
+    EV_JOB_START, EV_JOB_DELIVER, EV_JOB_CANCEL, EV_MENU,
     EV_COUNT
 };
 struct event_info {
@@ -83,6 +83,9 @@ inline const event_info EVENTS[EV_COUNT] = {
      "is already in their balance (job.paid)."},
     {"onJobCancel", "(p: Player, job: PlayerJob) -> ()",
      "A player gave up a job. If it was a server job, it's on offer to them again."},
+    {"onMenu", "(p: Player, event: MenuEvent) -> ()",
+     "A player pressed something on your page in their F2 menu (ot.menu), or changed a live field. Everything in it is checked against the "
+     "page you showed them last."},
 };
 // remove_reason (otp.h) as plugins see it; LeaveReason in the typings.
 inline const char *const LEAVE_REASONS[] = {"left", "timeout", "replaced", "shutdown", "kicked", "banned"};
@@ -213,6 +216,12 @@ void world_release(const plugin &p);  // unloading: its jobs go, traffic / ghost
 void build_net_api(lua_State *L, api_doc *doc);  // the opentruck table is on top of the stack
 void net_release(const plugin &p);               // unloading: its message links go
 void net_tick();                                 // resends, gap skips, links of players who left
+
+// ---- api_menu.cpp: ot.menu (MENU_*; onMenu is an event: EVENTS above) ----
+void build_menu_api(lua_State *L, api_doc *doc);  // the opentruck table is on top of the stack
+bool menu_shown_by(const player_slot &slot);      // p.hasMenus
+void menu_release(const plugin &p);               // unloading: its pages go
+void menu_tick();                                 // from plugins_tick
 
 // ---- api_contact.cpp: onContact (an event: EVENTS above), ot.beforeContact ----
 void build_contact_api(lua_State *L, api_doc *doc);  // the opentruck table is on top of the stack

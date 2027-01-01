@@ -122,7 +122,7 @@ static void refuse_text(const sockaddr_in &to, uint8_t code, const std::string &
 constexpr char OLD_LOGIN_CLOSED[] = "This player key uses the new login here, the old one is closed for it. Update opentruck.";
 static void send_welcome(const sockaddr_in &to, uint16_t id) {
     otp::welcome_body head = {g_state_hz, (uint16_t)otp::TIMEOUT_MS, (uint8_t)g_players.size()};
-    uint32_t features = otp::FT_PROP_ACK | otp::FT_RECOVERY | otp::FT_PING | (g_staff_devices ? otp::FT_DEVICE : 0) | otp::FT_TRAILERS | otp::FT_JOBS;
+    uint32_t features = otp::FT_PROP_ACK | otp::FT_RECOVERY | otp::FT_PING | (g_staff_devices ? otp::FT_DEVICE : 0) | otp::FT_TRAILERS | otp::FT_JOBS | otp::FT_MENUS;
     uint8_t body[sizeof head + sizeof features];
     memcpy(body, &head, sizeof head);
     memcpy(body + sizeof head, &features, sizeof features);
