@@ -586,6 +586,7 @@ int main(int argc, char **argv) {
             expire_removed_sessions();
             chat_tick();
             plugins_tick();
+            zone_label_tick();
             rules_tick();
             money_tick();
             playtime_tick();

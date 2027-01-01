@@ -2,7 +2,8 @@
 // circle or an area with corners on the map (any height). It belongs to the plugin that made it: only that plugin gets its events, and it goes when the
 // plugin unloads. Checked here from the STATEs players send, at the 10 Hz plugin tick. Players' games know nothing about them.
 // Players in a zone with effects.ghost are ghosts (ghost.cpp), like in the host's own ghost zones (host_zones.cpp). With
-// effects.speedLimit their mod gets the limit as long as they're in it (rules.cpp, RULE_ZONE_LIMIT).
+// effects.speedLimit their mod gets the limit as long as they're in it (rules.cpp, RULE_ZONE_LIMIT), effects.label shows on their screen
+// (zone_label.cpp).
 #include <math.h>
 #include <string.h>
 #include <iterator>
@@ -23,6 +24,7 @@ struct visitor {
 struct zone_effects {
     bool ghost = false;
     int limit_kmh = 0;  // 0 = none
+    std::string label;
 };
 struct zone {
     uint32_t serial;  // another zone with the same id is another zone
@@ -89,7 +91,7 @@ void read_effects(lua_State *L, int t, zone_effects *out) {  // t.effects, which
     int top = lua_gettop(L);
     lua_getfield(L, t, "effects");
     if (!lua_istable(L, -1)) luaL_error(L, "zones: effects must be a table, like { ghost = true }");
-    only_fields(L, top + 1, "zones: effects", {"ghost", "speedLimit"});
+    only_fields(L, top + 1, "zones: effects", {"ghost", "speedLimit", "label"});
     lua_getfield(L, top + 1, "ghost");
     if (!lua_isnil(L, -1) && !lua_isboolean(L, -1)) luaL_error(L, "zones: effects.ghost must be true or false");
     zone_effects made;
@@ -99,6 +101,12 @@ void read_effects(lua_State *L, int t, zone_effects *out) {  // t.effects, which
         double kmh = lua_type(L, -1) == LUA_TNUMBER ? lua_tonumber(L, -1) : 0;
         if (!(kmh >= 20 && kmh <= 200)) luaL_error(L, "zones: effects.speedLimit must be 20 to 200 (km/h)");
         made.limit_kmh = (int)lround(kmh);
+    }
+    lua_getfield(L, top + 1, "label");
+    if (!lua_isnil(L, -1)) {
+        if (lua_type(L, -1) != LUA_TSTRING) luaL_error(L, "zones: effects.label must be a string");
+        made.label = chat_clean(lua_tostring(L, -1));
+        if (made.label.size() > (size_t)otp::MAX_ZONE_LABEL) luaL_error(L, "zones: effects.label can have up to %d bytes", otp::MAX_ZONE_LABEL);
     }
     *out = made;
     lua_settop(L, top);
@@ -135,12 +143,16 @@ void push_zone(lua_State *L, const std::string &id, const zone &z) {
         lua_setfield(L, -2, "polygon");
     }
     lua_setfield(L, -2, "shape");
-    lua_createtable(L, 0, 2);
+    lua_createtable(L, 0, 3);
     lua_pushboolean(L, z.effects.ghost);
     lua_setfield(L, -2, "ghost");
     if (z.effects.limit_kmh) {
         lua_pushinteger(L, z.effects.limit_kmh);
         lua_setfield(L, -2, "speedLimit");
+    }
+    if (!z.effects.label.empty()) {
+        lua_pushstring(L, z.effects.label.c_str());
+        lua_setfield(L, -2, "label");
     }
     lua_setfield(L, -2, "effects");
     lua_getref(L, z.data);
@@ -256,9 +268,10 @@ void zones_api_types(api_doc *doc) {
     doc->types.push_back({"ZoneShape", "{ circle: { x: number, z: number, r: number }?, polygon: { { x: number, z: number } }? }",
                           "One of the two: a circle around x/z with radius r (metres, up to 100000), or 3 to 100 corners in order. It "
                           "counts at any height."});
-    doc->types.push_back({"ZoneEffects", "{ ghost: boolean?, speedLimit: number? }",
+    doc->types.push_back({"ZoneEffects", "{ ghost: boolean?, speedLimit: number?, label: string? }",
                           "What a zone does by itself. ghost: players in it are ghosts, others drive through them. speedLimit: trucks can't go faster "
-                          "in it, 20 to 200 km/h. The lowest limit counts."});
+                          "in it, 20 to 200 km/h. The lowest limit counts. label: shown on the screen of who drives in, up to 48 bytes. In more than "
+                          "one zone it's the smallest one's."});
     doc->types.push_back({"ZoneSpec", "{ id: string, shape: ZoneShape, effects: ZoneEffects?, data: any? }",
                           "A zone to make: your own name for it (up to 64 characters), where it is, and anything you want back "
                           "in the events."});
@@ -363,6 +376,14 @@ void zones_tick() {
 }
 }  // namespace plugin_host
 
+void plugins_zone_labels(zone_labels *labels) {
+    for (auto &[p, zones] : plugin_host::g_zones)
+        for (auto &[id, z] : zones) {
+            if (z.effects.label.empty()) continue;
+            for (auto &[nonce, who] : z.inside)
+                zone_label_offer(labels, nonce, {z.effects.label, z.shape.r, (uint8_t)(z.effects.ghost ? otp::ZF_GHOST : 0), (uint8_t)z.effects.limit_kmh});
+        }
+}
 void plugins_zone_ghosts(std::vector<uint16_t> *ids) {
     for (auto &[p, zones] : plugin_host::g_zones)
         for (auto &[id, z] : zones) {

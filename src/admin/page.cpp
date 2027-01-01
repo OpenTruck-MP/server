@@ -108,7 +108,7 @@ R"P(<div class="top"><div><h1 id="title">opentruck server</h1><div class="mut" i
 
 <section class="tab" id="t-world"><div class="cards" id="worldcards"></div>
 <h2>Jobs <span class="mut" id="jobcount"></span></h2><div class="wrap"><table><thead><tr><th>ID</th><th>Job</th><th>Hours</th><th>Urgency</th><th>Owner</th><th></th></tr></thead><tbody id="jl"></tbody></table></div>
-<h2>Zones <span class="mut">in _zones.txt, more under Commands</span></h2><div class="wrap"><table><thead><tr><th>Name</th><th>Position</th><th>Size</th><th>Near</th><th>Ghost</th><th>Public map</th><th>Speed limit</th><th>Driving in</th><th>Driving out</th><th>In it</th><th></th></tr></thead><tbody id="zl"></tbody></table></div>
+<h2>Zones <span class="mut">in _zones.txt, more under Commands</span></h2><div class="wrap"><table><thead><tr><th>Name</th><th>Position</th><th>Size</th><th>Near</th><th>Ghost</th><th>Public map</th><th>Speed limit</th><th>Driving in</th><th>Driving out</th><th>Label</th><th>In it</th><th></th></tr></thead><tbody id="zl"></tbody></table></div>
 <h2>Props <span class="mut" id="propcount"></span></h2><div class="wrap" style="max-height:480px"><table><thead><tr><th>ID</th><th>Model</th><th>Position</th><th>Owner</th><th>Flags</th></tr></thead><tbody id="prl"></tbody></table></div></section>
 
 <section class="tab" id="t-plugins"><div class="row" style="margin-bottom:8px"><button id="plreload">Reload all</button><button class="d" id="plunload">Unload all</button><button id="pllist">Rescan (plugin list)</button></div>
@@ -369,6 +369,7 @@ const CMDS=[
 ['World','rule','Set a game setting for everyone until the server restarts. player = their own',[['n','Rule','select:fatigue|fines|fuel|speed-limit|traffic-density'],['v','on, off, player, or a number (km/h, 0-10)','text']]],
 ['World','zone add','Make a zone around a player',[['name','Name','text'],['r','Radius in metres','num'],['who','Player','player']]],
 ['World','zone corner','Add a corner where a player is, 3 make a zone. In order around the area',[['name','Name','text'],['who','Player','player']]],
+['World','zone label','Shown at the top of the screen of who drives in (empty: nothing)',[['name','Zone','text'],['text','Label','text',1]]],
 ['World','zone enter','What players read when they drive in (empty: nothing)',[['name','Zone','text'],['text','Text','text',1]]],
 ['World','zone leave','What players read when they drive out (empty: nothing)',[['name','Zone','text'],['text','Text','text',1]]],
 ['Jobs','job list','List server jobs in the log',[]],
@@ -433,9 +434,9 @@ function renderMod(){const bl=$('bl');bl.replaceChildren();if(!S.bans.length)emp
  const rm=$('rm');rm.replaceChildren();if(!S.roles.members.length)empty(rm,5,'Nobody has a role');
  for(const m of S.roles.members)rm.append(el('tr',null,td(el('span',{class:'mono'},m.key)),td(m.role),td(m.note||'—'),
   td(m.online?badge('online #'+m.online,'ok'):el('span',{class:'mut'},'offline')),td(m.synced?el('span',{class:'mut'},'synced'):btn('Remove role',()=>{if(confirm('Remove '+(m.note||m.key)+'\'s role?'))run('role set '+m.key+' none')}))))}
-function renderZones(){const zl=$('zl');zl.replaceChildren();if(!S.zones.length)empty(zl,11,'No zones');
+function renderZones(){const zl=$('zl');zl.replaceChildren();if(!S.zones.length)empty(zl,12,'No zones');
  for(const z of S.zones){const n=nearest(z.x,z.z);zl.append(el('tr',null,td(z.name),tdn(z.x.toFixed(0)+', '+z.z.toFixed(0)),tdn(z.corners.length?z.corners.length/2+' corners':z.r+' m'),td(n?n.city.name+' ('+n.km.toFixed(n.km<10?1:0)+' km)':'—'),
-  td(z.ghost?badge('ghost','info'):'no'),td(z.map?'yes':'no'),td(z.limit_kmh?z.limit_kmh+' km/h':'no'),td(z.enter||'—'),td(z.leave||'—'),tdn(z.players),
+  td(z.ghost?badge('ghost','info'):'no'),td(z.map?'yes':'no'),td(z.limit_kmh?z.limit_kmh+' km/h':'no'),td(z.enter||'—'),td(z.leave||'—'),td(z.label||'—'),tdn(z.players),
   td(btn(z.ghost?'Make solid':'Make ghost',()=>run('zone ghost '+z.name+(z.ghost?' off':' on'))),' ',btn(z.map?'Hide on map':'Show on map',()=>run('zone map '+z.name+(z.map?' off':' on'))),' ',btn('Remove',()=>{if(confirm('Remove the zone '+z.name+'?'))run('zone remove '+z.name)},'d'))))}}
 function renderWorld(){const s=S.status;if(!s)return;renderZones();const wc=$('worldcards');
  const timeIn=el('input',{type:'time',value:s.time_known?clock(s.day_secs):'12:00'}),minIn=el('input',{placeholder:'minutes (optional)',inputmode:'decimal'});

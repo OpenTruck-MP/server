@@ -169,6 +169,7 @@ struct host_zone_info : zone_shape {
     bool map = false;          // on the public map, opentruck.xyz/map
     int limit_kmh = 0;         // 0 = none. The players' mod does it (ZONES)
     std::string enter, leave;  // texts for who drives in and out
+    std::string label;         // shown on the screen of who drives in (zone_label.cpp)
     int players = 0;           // in it now
 };
 extern bool g_zones_on_map;    // --zones-on-map: new zones are on the public map
@@ -177,6 +178,15 @@ void host_zones_tick();
 std::vector<host_zone_info> host_zones();
 void zone_list_changed();       // zone_list.cpp: the zones for the players' own maps (ZONES)
 void zone_list_tick();
+struct zone_label {             // zone_label.cpp: what a player's screen says about the zone they're in (ZONE_LABEL)
+    std::string text;
+    double r = 0;               // the smallest zone counts
+    uint8_t flags = 0, limit_kmh = 0;
+};
+using zone_labels = std::map<uint32_t, zone_label>;  // by session nonce
+void zone_label_offer(zone_labels *labels, uint32_t nonce, const zone_label &label);
+void host_zone_labels(zone_labels *labels);
+void zone_label_tick();
 std::string zone_corners_json(const zone_shape &shape);  // [x,z,x,z,...] in metres, for the maps
 bool zones_cmd(const char *line);  // zones | zone ...; false = not ours
 bool zones_from_player(player_slot &sender, const std::string &cmd, const std::string &args);  // /zones, /zone; false = they may not
@@ -545,6 +555,7 @@ void activity_counts(uint32_t *joins, uint32_t *peak);  // since start
 void plugins_start(const std::string &dir);  // "" = off (--plugins off)
 void plugins_stop();
 void plugins_tick();  // from the 100 ms server tick: timers, onTick
+void plugins_zone_labels(zone_labels *labels);  // the same for their labels
 void plugins_zone_ghosts(std::vector<uint16_t> *ids);  // adds who is in a plugin's ghost zone (api_zones.cpp)
 bool plugins_join_request(const std::string &name, const sockaddr_in &from, std::string *reason);  // false = refuse
 void plugins_shutdown();  // onShutdown, before the players are removed
