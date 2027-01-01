@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Packets in somebody else's name, against a real server: a flood of JOINs must not keep players out, and the server must not send
-much to an address that only got named. Stdlib only, starts its own servers on 43150..43152 (about 15 s).
+much to an address that only got named. Stdlib only, starts its own servers on 43150..43153 (about 15 s).
 
   python tools/flood_test.py [server exe]
 
@@ -108,8 +108,18 @@ def test_info():
     check(len(long) == 20 and all(text.encode() in b and len(b) <= 252 for b in long), 'info: a filled up one always gets everything, never more than it sent')
 
 
+def test_empty():
+    Server(43153)
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    anna = Player(43153, 'anna')
+    check(anna.join(), 'empty: a player is in')
+    for _ in range(3):
+        s.sendto(b'', ('127.0.0.1', 43153))
+    check(anna.alive() and Player(43153, 'bert').join(), 'empty: packets with nothing in them stop nobody')
+
+
 def main():
-    tests = [test_waiting, test_reflect, test_info]
+    tests = [test_waiting, test_reflect, test_info, test_empty]
 
     def run(test):
         try:

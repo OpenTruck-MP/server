@@ -540,11 +540,15 @@ int main(int argc, char **argv) {
                 uint8_t packet[2048];
                 sockaddr_in from{};
                 socklen_t from_len = sizeof from;
+#ifdef _WIN32
                 u_long pending = 0;
                 ioctlsocket(g_udp_socket, FIONREAD, &pending);
                 if (!pending) break;
                 int len = recvfrom(g_udp_socket, (char *)packet, sizeof packet, 0, (sockaddr *)&from, &from_len);
-                if (len <= 0) break;
+#else  // FIONREAD is the size of the next packet here: 0 for an empty one, which would stay in front of all others
+                int len = recvfrom(g_udp_socket, (char *)packet, sizeof packet, MSG_DONTWAIT, (sockaddr *)&from, &from_len);
+#endif
+                if (len < 0) break;
                 g_net_in_packets++;
                 g_net_in_bytes += (uint64_t)len;
                 on_packet(from, packet, len);
