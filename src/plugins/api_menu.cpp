@@ -156,7 +156,7 @@ menu_page::item read_item(lua_State *L, int table, int number) {
     if (i.type == menu_page::TOGGLE) i.number = r.flag(table, "value");
     if (i.type == menu_page::INPUT) {
         double max = r.number_of(table, "max", 100);
-        i.max = max >= 1 && max <= menu_page::MAX_INPUT ? (uint16_t)max : 0;
+        i.max = max >= 1 && max <= menu_page::MAX_INPUT_TEXT ? (uint16_t)max : 0;
     }
     if (i.type == menu_page::NUMBER) {
         i.lo = r.number_of(table, "min", -menu_page::MAX_NUMBER), i.hi = r.number_of(table, "max", menu_page::MAX_NUMBER);
