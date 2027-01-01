@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""AI cars that move to another player (src/traffic_handover.cpp) when packets get lost. Stdlib only, starts its own server on 43165
-(about 20 s).
+"""AI cars that move to another player (src/traffic_handover.cpp): when packets get lost, and when their owner pauses. Stdlib only,
+starts its own servers on 43165 to 43167 (about 25 s).
 
   python tools/handover_test.py [server exe]
 
@@ -10,7 +10,9 @@ import os
 import shutil
 import struct
 import sys
+import threading
 import time
+import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from otkey import Key  # noqa: E402
@@ -22,12 +24,12 @@ H = struct.Struct('<BHII')
 
 
 class Trucker(OldPlayer):
-    x, cars, caps = 0.0, (), 0x1C
+    x, cars, caps, paused, gives = 0.0, (), 0x1C, 0, 7
 
     def beat(self):
         ms = int(time.monotonic() * 1000) & 0xFFFFFFFF
-        self.send(STATE, struct.pack('<IB3d4f3ffffI', ms, 4, self.x, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 900, 0))
-        self.send(CAPS, bytes([3]))
+        self.send(STATE, struct.pack('<IB3d4f3ffffI', ms, 4 | self.paused, self.x, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 900, 0))
+        self.send(CAPS, bytes([self.gives]))
         if self.cars:
             self.send(TSTATE, struct.pack('<IB', ms, len(self.cars)) + b''.join(struct.pack('<I3i4hHI', c, 0, 0, 0, 32767, 0, 0, 0, 0, 0) for c in self.cars))
 
@@ -46,8 +48,8 @@ def heard(p):
     return [(pid, *H.unpack_from(b)) for t, pid, b in p.got if t == HANDOVER]
 
 
-srv = Server(43165, '--max-per-ip', '0', '--traffic', 'shared')
-try:
+def packets_lost():
+    srv = Server(43165, '--max-per-ip', '0', '--traffic', 'shared')
     a, b, c = players = [Trucker(43165, n, Key()) for n in ('anna', 'ben', 'carl')]
     check(all(p.join() for p in players), 'three players')
     a.x, b.x, c.x, a.cars = 900.0, 50.0, 5000.0, (7,)
@@ -79,6 +81,89 @@ try:
     d.send(HANDOVER, H.pack(NO, a.id, 8, 0))
     go([a, c, d], 2.5)
     check(not heard(d) and not heard(a), 'no means no')
+
+
+def owner_pauses():  # --handover-pause: anna pauses right next to her cars
+    srv = Server(43166, '--max-per-ip', '0', '--traffic', 'shared', '--handover-pause', 'on')
+    a, b, c = players = [Trucker(43166, n, Key()) for n in ('anna', 'ben', 'carl')]
+    check(all(p.join() for p in players), 'three players, --handover-pause on')
+    a.x, b.x, c.x, a.cars = 0.0, 200.0, 250.0, (1, 2, 3, 4)
+    go(players, 3)
+    check(not any(heard(p) for p in players), 'nothing moves while she drives')
+    b.paused, a.paused = 1, 1
+    go(players, 0.35)
+    check(not any(heard(p) for p in players), 'a quick Esc moves nothing')
+    go(players, 1.5)
+    check(not heard(b), 'a paused player gets no cars')
+    check(sorted(o[3] for o in heard(c)) == [1, 2, 3, 4], 'the one who plays gets all four')
+    for n in (1, 2, 3):
+        c.send(HANDOVER, H.pack(DONE, a.id, n, 100 + n))
+    c.send(HANDOVER, H.pack(NO, a.id, 4, 0))
+    c.pump(0.1)
+    a.cars = (4,)
+    go(players, 0.5)
+    check({(c.id, DONE, a.id, n, 100 + n) for n in (1, 2, 3)} <= set(heard(a)), 'she hears who has them')
+    c.cars = (101, 102, 103)
+    end = time.monotonic() + 8
+    asked = 0
+    while time.monotonic() < end and not any(h[1] == NO for h in heard(a)):
+        go(players, 0.3)
+        for h in heard(c):
+            asked += 1
+            c.send(HANDOVER, H.pack(NO, a.id, h[3], 0))
+    check((0, NO, a.id, 4, 0) in heard(a) and 2 <= asked <= 4, 'nobody can take the fourth: she is told to stop sending it (after %d more offers)' % asked)
+    a.cars = ()
+    a.send(REMOVE, struct.pack('<BHI', 0, 1, 4))
+    go(players, 1)
+    c.paused = 1
+    go(players, 2)
+    check(not heard(a) and not heard(b), 'all three paused: the cars stay')
+    a.paused = 0
+    go(players, 1.5)
+    check(sorted(o[3] for o in heard(a)) == [101, 102, 103], 'anna is back: now they go to her')
+    b.paused = c.paused = 0
+    c.cars = ()
+    go(players, 1)
+    a.cars = tuple(range(20, 30))
+    b.x = c.x = 100.0
+    go(players, 3)
+    a.paused = 1
+    go(players, 2.5)
+    check(len(heard(b)) == len(heard(c)) == 5, 'two next to her: half each (%d and %d)' % (len(heard(b)), len(heard(c))))
+    a.paused = 0
+    go(players, 1)
+    a.gives, a.cars = 3, (40,)
+    go(players, 3)
+    a.paused = 1
+    go(players, 2)
+    check(not any(o[3] == 40 for p in (b, c) for o in heard(p)), 'an older client keeps its cars')
+
+
+def pause_option_off():
+    srv = Server(43167, '--max-per-ip', '0', '--traffic', 'shared')
+    a, b = players = [Trucker(43167, n, Key()) for n in ('anna', 'ben')]
+    check(all(p.join() for p in players), 'two players, without the option')
+    a.x, b.x, a.cars = 0.0, 50.0, (1,)
+    go(players, 3)
+    a.paused = 1
+    go(players, 3)
+    check(not heard(b), 'off by default: a pause moves nothing')
+
+
+def run(part):
+    try:
+        part()
+    except Exception:
+        traceback.print_exc()
+        check(False, '%s finished' % part.__name__)
+
+
+parts = [threading.Thread(target=run, args=(part,)) for part in (packets_lost, owner_pauses, pause_option_off)]
+try:
+    for part in parts:
+        part.start()
+    for part in parts:
+        part.join()
 finally:
     for srv in started:
         srv.stop()

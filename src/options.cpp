@@ -98,6 +98,7 @@ static std::vector<option> option_table(server_options *o) {
         rule_entry("traffic-density"),
         rule_entry("game-jobs"),
         {"handover", "on|off", [](const std::string &v) { return on_off(v, &g_traffic_handover); }},
+        {"handover-pause", "on|off", [](const std::string &v) { return on_off(v, &g_traffic_handover_pause); }},
         {"http", "ip:port or off", [=](const std::string &v) { return o->http = v, true; }},
         {"admin-token", "a text", [=](const std::string &v) { return o->admin_token = v, true; }},
         {"plugins", "a folder or off", [=](const std::string &v) { return o->plugins = v, true; }},
@@ -109,7 +110,7 @@ static std::vector<option> option_table(server_options *o) {
 }
 static void usage() {
     printf("usage: opentruck_server [--bind 127.0.0.1] [--port %u] [--max 32] [--timeout %u] [--name \"text\"]\n"
-           "                        [--time HH:MM] [--rate 20] [--weather clear|rain] [--rain-chance 0.3] [--traffic off|local|shared|auto] [--handover on|off] [--remote rv|clone|client]\n"
+           "                        [--time HH:MM] [--rate 20] [--weather clear|rain] [--rain-chance 0.3] [--traffic off|local|shared|auto] [--handover on|off] [--handover-pause on|off] [--remote rv|clone|client]\n"
            "                        [--description \"text\"] [--mode none|freeroam|convoy|company|roleplay] [--layouts dir] [--verbose] [--config file|off]\n"
            "  --config: a file with these options, one per line like max = 16 (default: server_config.toml next to the exe, made\n"
            "            on the first start). What's on the command line wins\n"
@@ -139,6 +140,7 @@ static void usage() {
            "            player keeps their own. --speed-limit is in km/h. --game-jobs off: only jobs from the server\n"
            "  --handover: under --traffic shared, a car moves to the player next to it when its owner drives\n"
            "              away (default on, docs/09 \"Handover\")\n"
+           "  --handover-pause: and when its owner pauses the game (default off; live: `handover-pause on` in server_cmd.txt)\n"
            "  --remote: how clients show other players: rv (default; the game's own convoy vehicles, with trailers),\n"
            "            clone (a full copy of a player vehicle) or client (each player's config.ini remote_mode)\n"
            "  --hz: how often each client sends its position (1..60, default 20; live: `hz <n>` in server_cmd.txt)\n"

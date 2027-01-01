@@ -122,6 +122,17 @@ static void expire_removed_sessions() {
 static const std::string AUTOSAVE_SET;  // layout_write filter: props saved to the autosave (not a plugin's own layout)
 static std::string g_cmd_file;
 static void server_cmd(const char *line, const char *by) {
+    if (!strncmp(line, "handover-pause", 14) && (line[14] == 0 || line[14] == ' ')) {  // handover-pause [on|off], live
+        const char *value = line[14] ? line + 15 : "";
+        if (!strcmp(value, "on") || !strcmp(value, "off")) {
+            g_traffic_handover_pause = !strcmp(value, "on");
+            for (auto &player : g_players)
+                if (player.used) send_traffic_owner(player);
+        }
+        log_line("handover-pause is %s%s", g_traffic_handover_pause ? "on" : "off",
+                 !g_traffic_handover_pause || (g_traffic_handover && traffic_shared_on()) ? "" : " (does nothing without --traffic shared and --handover on)");
+        return;
+    }
     if (!strncmp(line, "hz", 2) && (line[2] == 0 || line[2] == ' ')) {  // hz [n]: the STATE rate clients send at, live
         int hz = line[2] ? atoi(line + 3) : 0;
         if (hz >= 1 && hz <= otp::MAX_STATE_HZ && hz != g_state_hz) {
@@ -392,6 +403,7 @@ void on_packet(const sockaddr_in &from, uint8_t *packet, int len) {
                                                     : (state.flags & otp::SF_PAUSED) != 0;
             sender->state_flags = state.flags;
             sender->have_state = true;
+            if (pause_changed && (state.flags & otp::SF_PAUSED)) sender->paused_ms = now_ms();
             if (pause_changed) plugins_pause(*sender, (state.flags & otp::SF_PAUSED) != 0);
             sender->last_state_ms = now_ms();
         }

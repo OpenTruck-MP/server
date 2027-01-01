@@ -36,7 +36,8 @@ void send_traffic_owner(const player_slot &player) {
     body[2] = per_player_traffic() ? player.traffic_mode : g_traffic_mode;  // older clients read only the owner
     body[3] = g_remote_mode;                                          // and older ones than that stop at the traffic mode
     memcpy(body + 4, &g_state_hz, 2);                                 // (and before that, at the remote mode)
-    body[6] = g_traffic_shared && g_traffic_mode == otp::TM_LOCAL && !per_player_traffic() ? otp::TF_SHARED : 0;
+    body[6] = traffic_shared_on() ? otp::TF_SHARED : 0;
+    if (body[6] && g_traffic_handover && g_traffic_handover_pause) body[6] |= otp::TF_HANDOVER_PAUSE;
     send_msg(player.addr, otp::TRAFFIC_OWNER, 0, body, sizeof body);
 }
 void send_traffic_roster(const player_slot &player) {

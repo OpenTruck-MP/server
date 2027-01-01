@@ -5,6 +5,8 @@
 // which the server relays to the TC_SHARED clients (header.player = B): A destroys its copy, the others rename the car.
 // Packets get lost: an offer without an answer goes out again (who took the car already says done again), and an owner who still
 // reports a car that went to somebody else hears about it again. Until then their car isn't offered or passed on as a new one.
+// --handover-pause: a paused game's cars stand still, so 4 times a second they go to whoever is playing within 300 m, shared out
+// between several. A paused player never gets one. A car that nobody can take is given up: its owner stops sending it.
 // Single thread.
 #include <math.h>
 #include <stdio.h>
@@ -19,6 +21,11 @@ constexpr uint64_t SETTLE_MS = 2000;  // no offer for a car seen for less than t
 constexpr int OFFERS_PER_TICK = 8;
 constexpr uint64_t OFFER_AGAIN_MS = 2000, GIVEN_MS = 60000;
 constexpr int OFFER_TRIES = 4;
+bool g_traffic_handover_pause = false;  // --handover-pause on|off
+constexpr uint64_t PAUSE_TICK_MS = 250, PAUSE_WAIT_MS = 500;  // a quick Esc doesn't move anything
+constexpr uint64_t PAUSE_RETRY_MS = 1000;  // after a refusal
+constexpr int PAUSE_OFFERS = 4, PAUSE_REFUSALS = 4;  // per tick; then it's given up
+constexpr double CAR_COSTS = 5, REFUSED_COSTS = 1000;  // metres: each car a player already drives, and having refused this one
 
 struct seen_car {             // a sender's car as of its last TRAFFIC_STATE
     double x = 0, z = 0;
@@ -27,6 +34,8 @@ struct seen_car {             // a sender's car as of its last TRAFFIC_STATE
     uint64_t lock_until_ms = 0;  // no new offer before this
     uint16_t offered_to = 0;     // the player of the open offer (0 = none)
     int tries = 0;
+    int refusals = 0;            // while its owner is paused
+    uint16_t refused_by = 0;     // the last one of those
 };
 struct given_car {
     otp::traffic_handover_body done;
@@ -87,6 +96,75 @@ void traffic_handover_forget(uint16_t player, const uint32_t *cars, int count, b
     for (int i = 0; i < count; i++) g_seen.erase(car_key(player, cars[i]));
 }
 
+static bool is_paused(const player_slot &player) { return (player.state_flags & otp::SF_PAUSED) != 0; }
+static bool gives_paused(const player_slot &player) {  // its cars are pause_tick's
+    return g_traffic_handover_pause && is_paused(player) && (player.traffic_caps & otp::TC_HANDOVER_PAUSE);
+}
+static void offer_to(const player_slot &to, uint16_t from, uint32_t car, seen_car &seen, uint64_t now) {
+    otp::traffic_handover_body offer = {otp::TH_OFFER, from, car, 0};
+    send_msg(to.addr, otp::TRAFFIC_HANDOVER, 0, &offer, sizeof offer);
+    seen.lock_until_ms = now + LOCK_MS;
+    seen.offered_to = to.id;
+    seen.tries = 1;
+    g_offers++;
+}
+static void refused_paused(seen_car &seen, uint16_t by, uint64_t now) {
+    seen.offered_to = 0;
+    seen.refused_by = by;
+    seen.lock_until_ms = now + PAUSE_RETRY_MS;
+    if (++seen.refusals == PAUSE_REFUSALS) seen.lock_until_ms = now;
+}
+static void pause_tick(uint64_t now) {
+    static uint64_t next_ms;
+    if (now < next_ms) return;
+    next_ms = now + PAUSE_TICK_MS;
+    std::map<uint16_t, int> drives;  // cars per player, with the ones on offer to them
+    for (auto &[key, seen] : g_seen) {
+        if (now - seen.at_ms <= FRESH_MS) drives[(uint16_t)(key >> 32)]++;
+        if (seen.offered_to) drives[seen.offered_to]++;
+    }
+    int offers = 0;
+    for (auto &[key, seen] : g_seen) {
+        uint16_t from_id = (uint16_t)(key >> 32);
+        uint32_t car = (uint32_t)key;
+        player_slot *from = find_player(from_id);
+        if (!from || !can_hand_over(*from)) continue;
+        if (!gives_paused(*from)) {
+            seen.refusals = 0;
+            seen.refused_by = 0;
+            continue;
+        }
+        if (now - from->paused_ms < PAUSE_WAIT_MS || now - seen.at_ms > FRESH_MS || now - seen.first_ms < SETTLE_MS) continue;
+        if (seen.offered_to && !find_player(seen.offered_to)) seen.offered_to = 0, seen.lock_until_ms = now;  // left
+        if (now < seen.lock_until_ms) continue;
+        if (seen.offered_to) {  // never answered
+            refused_paused(seen, seen.offered_to, now);
+            continue;
+        }
+        if (seen.refusals >= PAUSE_REFUSALS) {  // (again while it still comes, in case this gets lost)
+            if (seen.refusals++ == PAUSE_REFUSALS) log_line("traffic handover: nobody can take car %u of paused player %u; given up", car, from_id);
+            otp::traffic_handover_body give_up = {otp::TH_REFUSED, from_id, car, 0};
+            send_msg(from->addr, otp::TRAFFIC_HANDOVER, 0, &give_up, sizeof give_up);
+            seen.lock_until_ms = now + TICK_MS;
+            continue;
+        }
+        if (offers >= PAUSE_OFFERS) continue;
+        player_slot *best = nullptr;
+        double best_cost = 1e18, best_dist = 0;
+        for (auto &other : g_players) {
+            if (other.id == from_id || !can_hand_over(other) || is_paused(other) || now - other.last_state_ms > FRESH_MS) continue;
+            double dist = hypot(other.pos[0] - seen.x, other.pos[2] - seen.z);
+            double cost = dist + CAR_COSTS * drives[other.id] + (other.id == seen.refused_by ? REFUSED_COSTS : 0);
+            if (dist < TAKE_WITHIN && cost < best_cost) best = &other, best_cost = cost, best_dist = dist;
+        }
+        if (!best) continue;  // everyone else is away or paused too: it stays where it is
+        offer_to(*best, from_id, car, seen, now);
+        drives[best->id]++;
+        offers++;
+        log_line("traffic handover: player %u is paused, offering car %u to player %u (%.0f m)", from_id, car, best->id, best_dist);
+    }
+}
+
 static void tell_done(const given_car &given) {  // the old owner destroys its copy, the other receivers rename theirs
     for (auto &other : g_players)
         if (other.used && other.id != given.to && (other.traffic_caps & otp::TC_SHARED))
@@ -95,6 +173,7 @@ static void tell_done(const given_car &given) {  // the old owner destroys its c
 void traffic_handover_tick(bool shared) {
     static uint64_t next_ms;
     uint64_t now = now_ms();
+    if (shared && g_traffic_handover && g_traffic_handover_pause) pause_tick(now);
     if (now < next_ms) return;
     next_ms = now + TICK_MS;
     if (!shared || !g_traffic_handover) {
@@ -130,24 +209,19 @@ void traffic_handover_tick(bool shared) {
         if (offers >= OFFERS_PER_TICK || now - seen.at_ms > FRESH_MS || now < seen.lock_until_ms || now - seen.first_ms < SETTLE_MS)
             continue;
         player_slot *from = find_player(from_id);
-        if (!from || !can_hand_over(*from)) continue;
+        if (!from || !can_hand_over(*from) || gives_paused(*from)) continue;
         double from_dist = hypot(from->pos[0] - seen.x, from->pos[2] - seen.z);
         if (from_dist <= GIVE_AWAY) continue;
         player_slot *best = nullptr;
         double best_dist = TAKE_WITHIN;
         for (auto &other : g_players) {
-            if (other.id == from_id || !can_hand_over(other)) continue;
+            if (other.id == from_id || !can_hand_over(other) || (g_traffic_handover_pause && is_paused(other))) continue;
             double dist = hypot(other.pos[0] - seen.x, other.pos[2] - seen.z);
             if (dist < best_dist && dist <= from_dist - CLOSER_BY) best = &other, best_dist = dist;
         }
         if (!best) continue;
-        otp::traffic_handover_body offer = {otp::TH_OFFER, from_id, car, 0};
-        send_msg(best->addr, otp::TRAFFIC_HANDOVER, 0, &offer, sizeof offer);
-        seen.lock_until_ms = now + LOCK_MS;
-        seen.offered_to = best->id;
-        seen.tries = 1;
+        offer_to(*best, from_id, car, seen, now);
         offers++;
-        g_offers++;
         log_line("traffic handover: offering car %u of player %u (%.0f m away) to player %u (%.0f m)", car, from_id, from_dist, best->id,
                  best_dist);
     }
@@ -165,6 +239,7 @@ void on_traffic_handover(player_slot &sender, const uint8_t *body, int body_len)
     it->second.offered_to = 0;
     if (msg.op == otp::TH_REFUSED) {  // stays with its owner; the lock keeps it from being offered again at once
         g_refused++;
+        if (player_slot *from = find_player(msg.from); from && gives_paused(*from)) refused_paused(it->second, sender.id, now_ms());
         log_line("traffic handover: player %u refused car %u of player %u", sender.id, msg.car, msg.from);
         return;
     }
