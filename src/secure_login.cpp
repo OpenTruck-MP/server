@@ -31,10 +31,14 @@ struct login {  // JOIN with a good cookie came, waiting for SECURE_AUTH
     uint8_t session_key[32];  // the client's
     secure_player player;
     uint8_t master[secure::HASH];
-    otp::secure_hello_body hello;
+    struct hello_sent {
+        otp::secure_hello_body body;
+        uint8_t flags;  // otp::hello_flags
+    } hello;
     uint64_t since_ms;
     int bad = 0;
 };
+static_assert(sizeof(login::hello_sent) == sizeof(otp::secure_hello_body) + 1, "no gap before the flags");
 std::vector<login> g_logins;  // oldest first
 
 struct peer {
@@ -231,20 +235,21 @@ void on_secure_join(const sockaddr_in &from, const uint8_t *body, int body_len, 
     memcpy(next.session_key, join.session_key, 32);
     uint8_t secret[32];
     plat_random(secret, sizeof secret);
-    crypto_x25519_public_key(next.hello.session_key, secret);
-    memcpy(next.hello.server_key, g_public_key, 32);
+    crypto_x25519_public_key(next.hello.body.session_key, secret);
+    memcpy(next.hello.body.server_key, g_public_key, 32);
     if (password_on()) {
-        memcpy(next.hello.password_salt, password_salt(), sizeof next.hello.password_salt);
-        next.hello.password_kb = password::SECURE_KB;
-        next.hello.password_passes = password::SECURE_PASSES;
+        memcpy(next.hello.body.password_salt, password_salt(), sizeof next.hello.body.password_salt);
+        next.hello.body.password_kb = password::SECURE_KB;
+        next.hello.body.password_passes = password::SECURE_PASSES;
     }
+    if (body[secure_at - 1] & otp::JF_ENCRYPT) next.hello.flags |= otp::HF_ENCRYPT;  // join_flags are right before secure_join
     const uint8_t *hello = (const uint8_t *)&next.hello;
     bool ok = secure::transcript(body, body_len, secure_at + (int)offsetof(otp::secure_join, cookie), hello + secure::HELLO_SIGNED,
                                  (int)sizeof next.hello - secure::HELLO_SIGNED, next.player.both);
-    ok = ok && secure::shared_secret(secret, join.session_key, next.hello.session_key, true, next.player.both, next.master);
+    ok = ok && secure::shared_secret(secret, join.session_key, next.hello.body.session_key, true, next.player.both, next.master);
     crypto_wipe(secret, sizeof secret);
     if (!ok) return;
-    secure::sign_hello(g_secret_key, next.player.both, next.hello.sig);
+    secure::sign_hello(g_secret_key, next.player.both, next.hello.body.sig);
     send_plain_msg(from, otp::SECURE_HELLO, &next.hello, sizeof next.hello);
     g_logins.push_back(std::move(next));
 }
@@ -269,7 +274,8 @@ void on_secure_auth(const sockaddr_in &from, const uint8_t *body, int body_len) 
         return;
     }
     peer fresh;
-    secure::start(pending.master, pending.player.both, body, body_len, true, &fresh.session);
+    bool encrypted = secure::hello_encrypts((const uint8_t *)&pending.hello, (int)sizeof pending.hello);
+    secure::start(pending.master, pending.player.both, body, body_len, true, encrypted, &fresh.session);
     memcpy(fresh.auth_hash, hash, 32);
     fresh.last_ms = fresh.last_answer_ms = now_ms();
     secure_player player = pending.player;
@@ -309,10 +315,13 @@ bool secure_cmd(const char *line) {  // secure | secure forget <key>
     int count = sscanf(line, "%15s %15s %63s", verb, sub, key);
     if (count < 1 || strcmp(verb, "secure")) return false;
     if (count == 1) {
-        int on = 0, sealed = 0;
-        for (auto &player : g_players) on += player.used, sealed += player.used && player.secure;
-        log_line("secure login: %s, server key %s. %d of %d players use it, the old one is closed for %zu keys",
-                 !g_on ? "off" : g_secure_only ? "required" : "on", g_on ? secure_server_id().c_str() : "-", sealed, on, g_used_by.size());
+        int on = 0, sealed = 0, encrypted = 0;
+        for (auto &player : g_players) {
+            on += player.used, sealed += player.used && player.secure;
+            if (auto at = player.used ? g_peers.find(addr_id(player.addr)) : g_peers.end(); at != g_peers.end()) encrypted += at->second.session.encrypted;
+        }
+        log_line("secure login: %s, server key %s. %d of %d players use it, %d encrypted, the old one is closed for %zu keys",
+                 !g_on ? "off" : g_secure_only ? "required" : "on", g_on ? secure_server_id().c_str() : "-", sealed, on, encrypted, g_used_by.size());
     } else if (count == 3 && !strcmp(sub, "forget")) {
         if (!g_used_by.erase(key)) log_line("cmd: key %s never used the secure login here", key);
         else if (!used_save()) log_line("cmd: can't write %s", used_path().c_str());

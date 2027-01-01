@@ -20,7 +20,7 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from otkey import Key  # noqa: E402
-from otsecure import BadServer, SecureLogin, SECURE_AUTH, SECURE_HELLO, SECURE_RETRY  # noqa: E402
+from otsecure import BadServer, SecureLogin, JF_ENCRYPT, JF_SECURE, SECURE_AUTH, SECURE_HELLO, SECURE_RETRY  # noqa: E402
 
 EXE = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.join(ROOT, 'build', 'server', 'Release', 'opentruck_server.exe')
 JOIN, WELCOME, REFUSE, LEAVE, KEEPALIVE, PLAYER_ADD, PLAYER_REMOVE = 1, 2, 3, 4, 5, 6, 7
@@ -230,6 +230,49 @@ def test_login():
     b.send(LEAVE)
     old.pump(0.4)
     check(old.has(PLAYER_REMOVE, b.id), 'login: leaving works')
+
+
+def test_encrypted():
+    """What somebody on the way can read."""
+    srv = Server(43129, '--max-per-ip', '0')
+    new = Player(43129, 'nina')
+    before = Player(43129, 'bert', flags=JF_SECURE)  # a client with the secure login from before the encryption
+    check(new.join() and new.login.encrypted, 'encrypted: a new client and server agree on it')
+    check(before.join() and not before.login.encrypted and before.alive(), 'encrypted: a client from before still gets in, without it')
+    talker = Player(43129, 'somebody-with-a-name')
+    check(talker.join() and talker.alive(), 'encrypted: a third one')
+    text = b'meet me at the red barn'
+    sent = talker.send(CHAT_SEND, struct.pack('<IB', 0x7FFFFFFF, len(text)) + text)
+    new.pump(0.4), before.pump(0.4)
+    both = (new, before)
+    check(all(any(t == CHAT_MSG and text in b for t, _, b in p.got) for p in both), 'encrypted: both get the chat')
+    check(all(any(t == PLAYER_ADD and b'somebody-with-a-name' in b for t, _, b in p.got) for p in both), 'encrypted: and the name')
+    check(text not in sent, "encrypted: the chat can't be read on the way to the server")
+    for part, what in ((text, 'the chat'), (b'somebody-with-a-name', 'the name')):
+        seen = [any(part in raw for raw in p.raw) for p in both]
+        check(seen == [False, True], "encrypted: %s can't be read on the way to the new client, on the way to the old one it can" % what)
+    srv.cmd('secure')
+    check('3 of 3 players use it, 2 encrypted' in srv.text(), 'encrypted: the host sees how many')
+    for p, other in ((new, before), (before, new)):  # a packet sealed the other way isn't taken
+        p.login.encrypted = not p.login.encrypted
+        check(not p.alive(), 'encrypted: a packet sealed the other way does nothing')
+        p.login.encrypted = not p.login.encrypted
+        check(p.alive() and other.alive(), 'encrypted: and harms nobody')
+    # somebody on the way takes the flag out of the JOIN: the server then signs another JOIN than the client's
+    victim = Player(43129, 'vera')
+    whole = victim.login.head
+    victim.login.head = whole[:-1] + bytes([whole[-1] & ~JF_ENCRYPT])
+    real = victim.login.answer
+    def on_the_way(typ, body):
+        if typ == SECURE_HELLO:
+            victim.login.head = whole
+        return real(typ, body)
+    victim.login.answer = on_the_way
+    try:
+        victim.join()
+        check(False, 'encrypted: taken out of the JOIN')
+    except BadServer as why:
+        check(str(why) == 'signature', "encrypted: nobody on the way can take it out of the JOIN")
 
 
 def test_lost():
@@ -457,7 +500,7 @@ def test_flood():
 
 
 def main():
-    tests = [test_login, test_lost, test_fakes, test_old_login, test_modes, test_password, test_flood]
+    tests = [test_login, test_encrypted, test_lost, test_fakes, test_old_login, test_modes, test_password, test_flood]
     if sys.argv[2:]:
         tests = [t for t in tests if t.__name__ in sys.argv[2:]]
 

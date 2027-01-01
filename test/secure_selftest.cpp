@@ -3,6 +3,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <initializer_list>
+
 #include "hex.h"
 #include "recovery.h"
 #include "secure.h"
@@ -96,17 +98,27 @@ static void test_login() {
     check(read && !secure::open_auth(secret_other, both_other, moved, sizeof moved, &identity), "also when it is encrypted again");
 }
 
-static void test_packets() {
+static void test_packets(bool encrypted) {
+    printf("%s:\n", encrypted ? "encrypted" : "not encrypted");
     uint8_t master[64], both[64], auth[10] = {1}, packet[otp::MAX_PACKET], copy[otp::MAX_PACKET];
     random_bytes(master, 64);
     random_bytes(both, 64);
     secure::session client, server, other;
-    secure::start(master, both, auth, sizeof auth, false, &client);
-    secure::start(master, both, auth, sizeof auth, true, &server);
+    secure::start(master, both, auth, sizeof auth, false, encrypted, &client);
+    secure::start(master, both, auth, sizeof auth, true, encrypted, &server);
+    secure::session wrong_way;
+    secure::start(master, both, auth, sizeof auth, true, !encrypted, &wrong_way);
     auth[0] = 2;
-    secure::start(master, both, auth, sizeof auth, true, &other);
+    secure::start(master, both, auth, sizeof auth, true, encrypted, &other);
     memset(packet, 3, sizeof packet);
-    int body = otp::write_header(packet, otp::STATE, 5, 1) + 73, len = secure::seal(client, packet, body);
+    int body = otp::write_header(packet, otp::STATE, 5, 1) + 73;
+    uint8_t before[otp::MAX_PACKET], sealed[otp::MAX_PACKET];
+    memcpy(before, packet, sizeof before);
+    int len = secure::seal(client, packet, body), same = 0;
+    memcpy(sealed, packet, sizeof sealed);
+    for (int i = otp::HEADER_SIZE; i < body; i++) same += packet[i] == before[i];
+    check(!memcmp(packet, before, otp::HEADER_SIZE) && (encrypted ? same < 5 : same == 73), "what can be read on the way");
+    check(!secure::open(wrong_way, packet, len), "the other kind isn't taken");
     check(len == body + 20 && !secure::open(other, packet, len), "another login has other keys");
     check(!secure::open(client, packet, len), "a packet can't be sent back to who made it");
     bool all = true;
@@ -116,22 +128,33 @@ static void test_packets() {
         packet[i] ^= 4;
     }
     for (int cut = 0; cut < len; cut++) all = all && !secure::open(server, packet, cut);
-    check(all, "a changed or cut packet is refused");
-    check(secure::open(server, packet, len) == body, "the packet itself is fine");
-    check(!secure::open(server, packet, len), "but only once");
+    check(all && !memcmp(packet, sealed, sizeof sealed), "a changed or cut packet is refused and left alone");
+    check(secure::open(server, packet, len) == body && !memcmp(packet, before, (size_t)body), "the packet itself is fine");
+    check(!secure::open(server, sealed, len), "but only once");
+    bool sizes_ok = true;
+    for (int size = otp::HEADER_SIZE; size <= otp::MAX_PACKET; size++) {
+        random_bytes(packet, sizeof packet);
+        memcpy(before, packet, sizeof before);
+        int out = secure::seal(client, packet, size);
+        sizes_ok = sizes_ok && (size > otp::MAX_PACKET - otp::SEAL_SIZE ? !out && !memcmp(packet, before, sizeof before)
+                                                                       : secure::open(server, packet, out) == size && !memcmp(packet, before, (size_t)size));
+    }
+    check(sizes_ok && !secure::seal(client, packet, otp::HEADER_SIZE - 1), "every size, and none that doesn't fit");
     // out of order, with gaps, everything twice
     static uint8_t sent[6000][64];
     static int sizes[6000];
     for (int i = 0; i < 6000; i++) sizes[i] = secure::seal(client, sent[i], otp::write_header(sent[i], otp::KEEPALIVE, (uint32_t)i, 0));
     int opened = 0, repeats = 0;
+    static uint8_t again[6000][64];
+    memcpy(again, sent, sizeof again);
     for (int block = 0; block < 6000; block += 500)
         for (int i = 499; i >= 0; i--) {
             opened += secure::open(server, sent[block + i], sizes[block + i]) > 0;
-            repeats += secure::open(server, sent[block + i], sizes[block + i]) > 0;
+            repeats += secure::open(server, again[block + i], sizes[block + i]) > 0;
         }
     check(opened == 6000 && !repeats, "packets that overtake each other are fine, repeats aren't");
     repeats = 0;
-    for (int i = 0; i < 6000; i++) repeats += secure::open(server, sent[i], sizes[i]) > 0;
+    for (int i = 0; i < 6000; i++) repeats += secure::open(server, again[i], sizes[i]) > 0;
     check(!repeats, "none of them works later either");
     constexpr int WINDOW = secure::replay_window::WINDOW;
     secure::replay_window window;
@@ -167,6 +190,22 @@ static void test_packets() {
         came_out += joiner.add(junk, rand() % otp::MAX_PACKET, copy) > 0;
     }
     check(!came_out, "junk parts");
+}
+
+static void test_vector() {  // made with tools/otsecure.py, which is written from PROTOCOL.md
+    uint8_t master[64], both[64], auth[10], packet[64], good[64];
+    for (int i = 0; i < 64; i++) master[i] = (uint8_t)i, both[i] = (uint8_t)(i * 3);
+    memset(auth, 9, sizeof auth);
+    for (bool encrypted : {true, false}) {
+        secure::session client;
+        secure::start(master, both, auth, sizeof auth, false, encrypted, &client);
+        client.out.next = 0x01020304;
+        int len = otp::write_header(packet, otp::CHAT_SEND, 7, 2);
+        memcpy(packet + len, "hello there", 11);
+        len = secure::seal(client, packet, len + 11);
+        hex::decode(encrypted ? "4f5401600700000002000000d7ecf3d46ba09778136c7f04030201b4ad4fbd368d07b0303ce6c419a841ef" : "4f540160070000000200000068656c6c6f20746865726504030201bd70b52fa13d0d5ddf0dd0b5faebd2ab", 43, good);
+        check(len == 43 && !memcmp(packet, good, 43), encrypted ? "the same bytes as the Python one, encrypted" : "and not encrypted");
+    }
 }
 
 static void test_recovery() {
@@ -214,7 +253,9 @@ static void test_recovery() {
 
 int main() {
     test_login();
-    test_packets();
+    test_packets(true);
+    test_packets(false);
+    test_vector();
     test_recovery();
     printf("%d failed\n", g_failed);
     return g_failed;

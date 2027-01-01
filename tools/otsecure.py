@@ -14,7 +14,8 @@ from otkey import Key, P, L, B, _add, _mul, _pack, _hash_int, D
 
 SECURE_RETRY, SECURE_HELLO, SECURE_AUTH, SPLIT = 0x43, 0x44, 0x45, 0x46
 JOIN = 0x01
-JF_PASSWORD, JF_SECURE = 1, 2
+JF_PASSWORD, JF_SECURE, JF_ENCRYPT = 1, 2, 4
+HF_ENCRYPT = 1
 NAME = b'opentruck-secure-v1'
 MASK = 0xFFFFFFFF
 
@@ -139,7 +140,7 @@ class BadServer(Exception):
 
 
 class SecureLogin:
-    def __init__(self, key, name=b'secure', nonce=None, game=0, flags=JF_SECURE, password=None, server_key=None):
+    def __init__(self, key, name=b'secure', nonce=None, game=0, flags=JF_SECURE | JF_ENCRYPT, password=None, server_key=None):
         """password: function(salt, kb, passes) -> the 32-byte Argon2id key. server_key: refuse any other one."""
         self.key, self.password, self.server_key = key, password, server_key
         self.nonce = nonce or int.from_bytes(os.urandom(4), 'little') | 1
@@ -148,6 +149,7 @@ class SecureLogin:
         self.head = struct.pack('<IHB', self.nonce, 1, len(name)) + name + bytes([game, flags | (JF_PASSWORD if password else 0)])
         self.cookie = bytes(16)
         self.auth = self.send_key = None
+        self.encrypted = False
         self.counter, self.seen, self.halves = 0, set(), {}
 
     def join(self):
@@ -167,6 +169,7 @@ class SecureLogin:
         sig, rest = body[:64], body[64:]
         theirs, self.found_key, salt, kb, passes = struct.unpack_from('<32s32s16sIB', rest)
         join = self.head + self.public + bytes(16)
+        self.encrypted = bool(rest[85:86] and rest[85] & HF_ENCRYPT)
         self.both = h(NAME + b'\0' + struct.pack('<H', len(join)) + join + rest)
         if not verify(self.found_key, sig, NAME + b' server\0' + self.both):
             raise BadServer('signature')
@@ -185,20 +188,27 @@ class SecureLogin:
     def derive(self, label, more=b''):
         return h(label + b'\0' + more, 32, self.master)
 
-    @staticmethod
-    def tag(key, counter, packet):
-        return aead(key, struct.pack('<I', counter) + bytes(20), packet + struct.pack('<I', counter), b'')[1](b'')
+    def crypt(self, key, counter, packet):
+        """(the packet en- or decrypted, its tag if `packet` was the encrypted one, its tag if the result is)"""
+        at = 12 if self.encrypted else len(packet)
+        count = struct.pack('<I', counter)
+        text, tag = aead(key, count + bytes(20), packet[:at] + count, packet[at:])
+        return packet[:at] + text, tag(packet[at:]), tag(text)
 
     def seal(self, packet):
         self.counter += 1
-        return packet + struct.pack('<I', self.counter) + self.tag(self.send_key, self.counter, packet)
+        sealed, _, tag = self.crypt(self.send_key, self.counter, packet)
+        return sealed + struct.pack('<I', self.counter) + tag
 
     def open(self, packet):
         """[] = a half of a SPLIT, None = fake or a repeat."""
         if not self.send_key or len(packet) < 32:
             return None
         inner, counter = packet[:-20], struct.unpack('<I', packet[-20:-16])[0]
-        if counter in self.seen or self.tag(self.open_key, counter, inner) != packet[-16:]:
+        if counter in self.seen:
+            return None
+        inner, tag, _ = self.crypt(self.open_key, counter, inner)
+        if tag != packet[-16:]:
             return None
         self.seen.add(counter)
         if inner[3] != SPLIT:

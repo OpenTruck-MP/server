@@ -56,7 +56,8 @@ It's plain HTTP, so keep it inside your network.
 
 ## Security
 
-- Game traffic isn't encrypted, but players with a new enough client can't be impersonated: every packet of theirs has a tag that only they and the server can make.
+- With a new enough client the game traffic is encrypted and nobody can impersonate the player. Names and packet sizes can still be seen on the way. With older clients nothing is encrypted, and what others write in chat reaches them in the clear too.
+- You can read everything on your own server, private messages too.
 - The server makes `layouts/_server.key` on the first start. Players' games know your server by it, so keep it secret and keep a backup.
 - `--auth secure` only lets in players with the new login. Without it, older clients can still join, and their login is weaker.
 - `--allowlist on` only lets in the players you add. `--password` works on the server, but no released client can send one yet, so nobody could join.
